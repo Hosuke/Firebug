@@ -312,12 +312,16 @@
       this.camera.y += (this.player.y - this.camera.y) * Math.min(1, dt * 7);
 
       if (this.waveTimer >= WAVE_DURATION) {
-        if (this.wave >= FINAL_WAVE) this.finishRun(true);
-        else {
+        if (this.wave >= FINAL_WAVE) {
+          const bossAlive = this.enemies.some((enemy) => enemy.type === 'boss' && !enemy.dead);
+          if (!bossAlive) this.finishRun(true);
+          else this.waveTimer = WAVE_DURATION;
+        } else {
           this.wave += 1;
           this.waveTimer = 0;
           this.showWaveBanner();
-          if (this.wave === 3 || this.wave === 6) this.spawnEnemy('elite');
+          if (this.wave === 3) this.spawnEnemy('elite');
+          if (this.wave === 6) this.spawnEnemy('boss');
         }
       }
       this.updateHUD();
@@ -451,7 +455,7 @@
     updateSpawning(dt) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0 && this.enemies.length < 130) {
-        this.spawnEnemy('normal');
+        this.spawnEnemy(this.wave >= 2 && Math.random() < 0.24 ? 'spitter' : 'normal');
         this.spawnTimer = Math.max(0.28, 1.12 - this.wave * 0.11) * random(0.75, 1.25);
       }
     }
@@ -460,31 +464,39 @@
       const angle = Math.random() * TAU;
       const spawnDistance = random(245, 340);
       const scale = this.wave >= 3 ? 1.1 : 1;
-      const elite = type === 'elite';
-      const hp = elite ? 260 * scale : (26 + this.wave * 5) * scale;
+      const boss = type === 'boss';
+      const elite = type === 'elite' || boss;
+      const spitter = type === 'spitter';
+      const hp = boss ? 950 * scale : elite ? 260 * scale : spitter ? (22 + this.wave * 4) * scale : (26 + this.wave * 5) * scale;
       const enemy = {
         id: this.nextEnemyId++, type,
         x: clamp(this.player.x + Math.cos(angle) * spawnDistance, -ARENA, ARENA),
         y: clamp(this.player.y + Math.sin(angle) * spawnDistance, -ARENA, ARENA),
-        radius: elite ? 12 : 7,
+        radius: boss ? 16 : elite ? 12 : 7,
         hp, maxHp: hp,
-        speed: elite ? 27 : random(34, 43) + this.wave * 1.2,
-        damage: elite ? 18 : 7 + this.wave,
-        attackTimer: random(0, 0.5),
+        speed: boss ? 24 : elite ? 27 : spitter ? 31 : random(34, 43) + this.wave * 1.2,
+        damage: boss ? 22 : elite ? 18 : 7 + this.wave,
+        attackTimer: spitter ? 1.2 : random(0, 0.5),
+        chargeCooldown: elite ? 2.2 : 0,
+        telegraph: 0, chargeTime: 0, chargeDX: 0, chargeDY: 0,
+        targetX: 0, targetY: 0,
         weak: Math.floor(Math.random() * ELEMENTS.length),
         animationTime: Math.random() * 10,
         facing: 0, hitFlash: 0, burn: 0, burnTick: 0,
         dead: false
       };
       this.enemies.push(enemy);
-      if (elite) this.toast('警告：精英反应进入训练场');
+      if (boss) this.toast('最终反应：零号畸变体进入训练场');
+      else if (elite) this.toast('警告：精英反应进入训练场');
     }
 
     updateEnemies(dt) {
       for (const enemy of this.enemies) {
         if (enemy.dead) continue;
-        enemy.animationTime += dt * (enemy.type === 'elite' ? 4 : 7);
+        const heavy = enemy.type === 'elite' || enemy.type === 'boss';
+        enemy.animationTime += dt * (heavy ? 4 : 7);
         enemy.attackTimer -= dt;
+        enemy.chargeCooldown -= dt;
         enemy.hitFlash = Math.max(0, enemy.hitFlash - dt * 8);
         if (enemy.burn > 0) {
           enemy.burn -= dt;
@@ -494,15 +506,64 @@
             this.damageEnemy(enemy, this.player.attack * 0.35, 0, false);
           }
         }
+        if (enemy.dead) continue;
         const dx = this.player.x - enemy.x;
         const dy = this.player.y - enemy.y;
         const length = Math.max(0.001, Math.hypot(dx, dy));
         enemy.facing = Math.atan2(dy, dx) - Math.PI / 2;
-        if (length > this.player.radius + enemy.radius + 1) {
+
+        if (enemy.telegraph > 0) {
+          enemy.telegraph -= dt;
+          if (enemy.telegraph <= 0) {
+            if (enemy.type === 'boss') {
+              for (let i = 0; i < 16; i += 1) this.fireHostile(enemy, i / 16 * TAU, 145, 14);
+              this.shake = 4;
+            } else {
+              const chargeLength = Math.max(1, Math.hypot(enemy.targetX - enemy.x, enemy.targetY - enemy.y));
+              enemy.chargeDX = (enemy.targetX - enemy.x) / chargeLength;
+              enemy.chargeDY = (enemy.targetY - enemy.y) / chargeLength;
+              enemy.chargeTime = 0.42;
+            }
+          }
+          continue;
+        }
+        if (enemy.chargeTime > 0) {
+          enemy.chargeTime -= dt;
+          enemy.x = clamp(enemy.x + enemy.chargeDX * 245 * dt, -ARENA, ARENA);
+          enemy.y = clamp(enemy.y + enemy.chargeDY * 245 * dt, -ARENA, ARENA);
+          if (distance(enemy, this.player) < enemy.radius + this.player.radius + 3) {
+          this.hurtPlayer(enemy.damage * 1.35);
+            enemy.chargeTime = 0;
+          }
+          continue;
+        }
+        if (heavy && enemy.chargeCooldown <= 0 && length < 285) {
+          enemy.telegraph = enemy.type === 'boss' ? 1.05 : 0.78;
+          enemy.chargeCooldown = enemy.type === 'boss' ? 4.4 : 4.8;
+          enemy.targetX = this.player.x;
+          enemy.targetY = this.player.y;
+          this.rings.push({ x: enemy.x, y: enemy.y, radius: 8, maxRadius: enemy.type === 'boss' ? 82 : 38, life: enemy.telegraph, color: '#ff557f' });
+          continue;
+        }
+
+        if (enemy.type === 'spitter') {
+          if (length < 115) {
+            enemy.x -= dx / length * enemy.speed * dt;
+            enemy.y -= dy / length * enemy.speed * dt;
+          } else if (length > 215) {
+            enemy.x += dx / length * enemy.speed * dt;
+            enemy.y += dy / length * enemy.speed * dt;
+          }
+          if (enemy.attackTimer <= 0 && length < 310) {
+            enemy.attackTimer = 2.35;
+            this.fireHostile(enemy, Math.atan2(dy, dx), 150, enemy.damage);
+          }
+        } else if (length > this.player.radius + enemy.radius + 1) {
           enemy.x += dx / length * enemy.speed * dt;
           enemy.y += dy / length * enemy.speed * dt;
-        } else if (enemy.attackTimer <= 0) {
-          enemy.attackTimer = enemy.type === 'elite' ? 1.05 : 0.85;
+        }
+        if (length <= this.player.radius + enemy.radius + 1 && enemy.attackTimer <= 0) {
+          enemy.attackTimer = heavy ? 1.05 : 0.85;
           this.hurtPlayer(enemy.damage);
         }
       }
@@ -529,12 +590,27 @@
       this.enemies = this.enemies.filter((enemy) => !enemy.dead);
     }
 
+    fireHostile(enemy, angle, speed, damage) {
+      this.projectiles.push({
+        hostile: true, x: enemy.x, y: enemy.y - 4,
+        vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+        radius: 3, damage, life: 3, color: '#ff6b9f', hit: new Set()
+      });
+    }
+
     updateProjectiles(dt) {
       for (const projectile of this.projectiles) {
         projectile.x += projectile.vx * dt;
         projectile.y += projectile.vy * dt;
         projectile.life -= dt;
         if (projectile.life <= 0) continue;
+        if (projectile.hostile) {
+          if (distance(projectile, this.player) <= projectile.radius + this.player.radius) {
+            this.hurtPlayer(projectile.damage);
+            projectile.life = 0;
+          }
+          continue;
+        }
         for (const enemy of this.enemies) {
           if (enemy.dead || projectile.hit.has(enemy.id)) continue;
           if (distance(projectile, enemy) <= projectile.radius + enemy.radius) {
@@ -572,15 +648,16 @@
       if (enemy.dead) return;
       enemy.dead = true;
       this.player.kills += 1;
-      const elite = enemy.type === 'elite';
-      this.player.gold += elite ? 45 : 4;
-      this.gems.push({ x: enemy.x, y: enemy.y, value: elite ? 10 : 2, radius: 3, time: 0 });
+      const boss = enemy.type === 'boss';
+      const elite = enemy.type === 'elite' || boss;
+      this.player.gold += boss ? 200 : elite ? 45 : 4;
+      this.gems.push({ x: enemy.x, y: enemy.y, value: boss ? 25 : elite ? 10 : 2, radius: 3, time: 0 });
       for (let i = 0; i < (elite ? 28 : 9); i += 1) {
         this.particles.push({ x: enemy.x, y: enemy.y - 4, vx: random(-75, 75), vy: random(-85, 45), life: random(0.25, 0.7), maxLife: 0.7, color: i % 3 ? '#765477' : '#e26673', size: random(1, 3) });
       }
       if (elite) {
         this.shake = 7;
-        this.toast('精英样本已清除 · 金币 +45');
+        this.toast(boss ? '零号畸变体已清除 · 等待训练结算' : '精英样本已清除 · 金币 +45');
       }
     }
 
@@ -771,9 +848,12 @@
       this.updateSkillHUD('flame', this.player.flameCooldown, 9 * this.player.cooldownRate);
       $('passive-banner').classList.toggle('hidden', this.player.overdrive <= 0);
       $('overdrive-time').textContent = this.player.overdrive.toFixed(1);
-      const elite = this.enemies.find((enemy) => enemy.type === 'elite' && !enemy.dead);
+      const elite = this.enemies.find((enemy) => (enemy.type === 'boss' || enemy.type === 'elite') && !enemy.dead);
       $('elite-hud').classList.toggle('hidden', !elite);
-      if (elite) $('elite-health').style.width = `${Math.max(0, elite.hp / elite.maxHp * 100)}%`;
+      if (elite) {
+        $('elite-name').textContent = elite.type === 'boss' ? '零号畸变体 / FINAL' : '畸变监视者';
+        $('elite-health').style.width = `${Math.max(0, elite.hp / elite.maxHp * 100)}%`;
+      }
     }
 
     updateSkillHUD(skill, cooldown, maximum) {
@@ -786,7 +866,7 @@
     showWaveBanner() {
       clearTimeout(this.bannerTimer);
       $('wave-banner-value').textContent = `WAVE ${String(this.wave).padStart(2, '0')}`;
-      $('wave-banner-note').textContent = this.wave === 3 || this.wave === 6 ? '检测到高强度精英反应' : '训练数据记录中';
+      $('wave-banner-note').textContent = this.wave === 6 ? '最终反应：击败零号畸变体' : this.wave === 3 ? '检测到高强度精英反应' : '训练数据记录中';
       const banner = $('wave-banner');
       banner.classList.remove('hidden');
       banner.style.animation = 'none';
@@ -989,12 +1069,32 @@
       const point = this.worldToScreen(enemy.x, enemy.y);
       if (point.x < -50 || point.x > WIDTH + 50 || point.y < -70 || point.y > HEIGHT + 40) return;
       const context = this.context;
-      this.drawShadow(enemy.x, enemy.y, enemy.type === 'elite' ? 15 : 9, enemy.type === 'elite' ? 5 : 3);
+      const boss = enemy.type === 'boss';
+      const heavy = enemy.type === 'elite' || boss;
+      this.drawShadow(enemy.x, enemy.y, boss ? 21 : heavy ? 15 : 9, boss ? 7 : heavy ? 5 : 3);
+      if (enemy.telegraph > 0) {
+        const target = this.worldToScreen(enemy.targetX, enemy.targetY);
+        context.save();
+        context.strokeStyle = `rgba(255, 85, 127, ${0.45 + Math.sin(this.demoTime * 22) * 0.25})`;
+        context.lineWidth = 2;
+        context.setLineDash([5, 4]);
+        context.beginPath();
+        context.moveTo(point.x, point.y);
+        context.lineTo(target.x, target.y);
+        context.stroke();
+        context.setLineDash([]);
+        context.beginPath();
+        context.ellipse(point.x, point.y, boss ? 70 : 27, boss ? 42 : 16, 0, 0, TAU);
+        context.stroke();
+        context.restore();
+      }
       context.save();
-      if (enemy.hitFlash > 0) context.filter = `brightness(${1 + enemy.hitFlash * 2.5})`;
-      if (enemy.type === 'elite') {
+      const brightness = `brightness(${1 + enemy.hitFlash * 2.5})`;
+      context.filter = enemy.type === 'spitter' ? `${brightness} hue-rotate(65deg) saturate(1.7)` : brightness;
+      if (heavy) {
         const sprite = this.eliteSprite.frame(enemy.facing, Math.floor(enemy.animationTime) % 2);
-        context.drawImage(sprite, Math.round(point.x - 24), Math.round(point.y - 52));
+        const scale = boss ? 1.4 : 1;
+        context.drawImage(sprite, Math.round(point.x - 24 * scale), Math.round(point.y - 52 * scale), 48 * scale, 68 * scale);
       } else {
         const sprite = this.crawlerFrames[Math.floor(enemy.animationTime) % 2];
         context.translate(Math.round(point.x), Math.round(point.y - 18));
@@ -1002,9 +1102,8 @@
         context.drawImage(sprite, -12, -5);
       }
       context.restore();
-      const weakColor = ELEMENTS[enemy.weak].color;
-      context.fillStyle = weakColor;
-      context.fillRect(Math.round(point.x) - 1, Math.round(point.y) - (enemy.type === 'elite' ? 48 : 28), 3, 3);
+      context.fillStyle = ELEMENTS[enemy.weak].color;
+      context.fillRect(Math.round(point.x) - 1, Math.round(point.y) - (boss ? 68 : heavy ? 48 : 28), 3, 3);
       if (enemy.burn > 0) {
         context.fillStyle = '#ef856d';
         context.fillRect(Math.round(point.x) - 5, Math.round(point.y) - 12, 2, 3);
