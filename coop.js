@@ -254,7 +254,7 @@ class FirebugCoop {
     $('local-portrait').style.filter = water ? 'hue-rotate(210deg) brightness(.75)' : '';
     this.updateSkill('skill-q', local.dualCooldown, water ? 11 : 10);
     this.updateSkill('skill-e', local.flameCooldown, water ? 8 : 9);
-    $('network-readout').textContent = `20 HZ · ${snapshot.enemies.length} HOSTILES · ${this.ping === null ? '--' : this.ping + ' MS'}`;
+    $('network-readout').textContent = `20 HZ SIM · 10 HZ SYNC · ${snapshot.enemies.length} HOSTILES · ${this.ping === null ? '--' : this.ping + ' MS'}`;
     $('player-panels').innerHTML = snapshot.players.map((player) => `
       <div class="coop-player-panel ${player.character === 'waterbug' ? 'water' : ''} ${player.downed ? 'downed' : ''}">
         <div><strong>${player.name}${player.id === this.playerId ? ' / 你' : ''}</strong><small>${Math.ceil(Math.max(0, player.hp))} HP</small></div>

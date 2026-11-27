@@ -28,6 +28,8 @@ export class FirebugRoom extends DurableObject {
     this.sessions = new Map();
     this.simulation = null;
     this.loop = null;
+    this.tick = 0;
+    this.idleTimer = null;
   }
 
   async fetch(request) {
@@ -49,6 +51,7 @@ export class FirebugRoom extends DurableObject {
     server.addEventListener('close', () => this.onClose(server));
     server.addEventListener('error', () => this.onClose(server));
     this.send(server, { type: 'welcome', id: session.id, slot, character: session.character, room: matchRoom(url.pathname) });
+    this.armIdleTimeout();
     this.broadcastLobby();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -88,8 +91,10 @@ export class FirebugRoom extends DurableObject {
     }
     if (this.sessions.size === 0) {
       this.stopLoop();
+      clearTimeout(this.idleTimer);
       this.simulation = null;
     } else {
+      this.armIdleTimeout();
       this.broadcastLobby();
     }
   }
@@ -97,20 +102,34 @@ export class FirebugRoom extends DurableObject {
   startSimulation() {
     const players = [...this.sessions.values()].sort((a, b) => a.slot - b.slot);
     this.simulation = new CoopSimulation(players, Date.now());
+    this.tick = 0;
+    clearTimeout(this.idleTimer);
     this.broadcast({ type: 'started' });
     this.broadcastSnapshot();
     this.stopLoop();
     this.loop = setInterval(() => {
       if (!this.simulation) return;
       this.simulation.step(1 / 20);
-      this.broadcastSnapshot();
-      if (this.simulation.status !== 'playing') this.stopLoop();
+      this.tick += 1;
+      if (this.tick % 2 === 0 || this.simulation.status !== 'playing') this.broadcastSnapshot();
+      if (this.simulation.status !== 'playing') {
+        this.stopLoop();
+        this.armIdleTimeout();
+      }
     }, 50);
   }
 
   stopLoop() {
     if (this.loop !== null) clearInterval(this.loop);
     this.loop = null;
+  }
+
+  armIdleTimeout() {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      if (this.simulation?.status === 'playing') return;
+      for (const socket of this.sessions.keys()) socket.close(1000, 'Room idle');
+    }, 5 * 60 * 1000);
   }
 
   broadcastLobby() {
