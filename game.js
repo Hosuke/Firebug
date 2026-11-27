@@ -88,6 +88,8 @@
       this.selectedCharacter = FIREBUG_CHARACTERS[savedCharacter] ? savedCharacter : 'firebug';
       const savedMap = localStorage.getItem('firebug-selected-map');
       this.selectedMap = FIREBUG_MAPS[savedMap] ? savedMap : 'standard';
+      this.archiveCharacter = this.selectedCharacter;
+      this.archiveSection = 'records';
       this.toastTimer = null;
       this.bannerTimer = null;
       this.resetRun();
@@ -117,14 +119,32 @@
     loadMeta() {
       try {
         const saved = localStorage.getItem('firebug-prototype-v1') || localStorage.getItem('changluo-prototype-v1');
-        return Object.assign({ runs: 0, kills: 0, bestWave: 0 }, JSON.parse(saved || '{}'));
+        const meta = Object.assign({ runs: 0, kills: 0, bestWave: 0, characters: {} }, JSON.parse(saved || '{}'));
+        if (!meta.characters || typeof meta.characters !== 'object') meta.characters = {};
+        return meta;
       } catch {
-        return { runs: 0, kills: 0, bestWave: 0 };
+        return { runs: 0, kills: 0, bestWave: 0, characters: {} };
       }
     }
 
     saveMeta() {
       try { localStorage.setItem('firebug-prototype-v1', JSON.stringify(this.meta)); } catch { /* Storage is optional. */ }
+    }
+
+    characterStats(id) {
+      if (!this.meta.characters[id]) {
+        this.meta.characters[id] = {
+          runs: 0, unlocked: 0, kills: 0, revives: 0, bestWave: 0, bestLevel: 0, lastLevel: 0,
+          goldSpent: 0, healing: 0, wave22Runs: 0, wave25Runs: 0, wave28Runs: 0,
+          achievements: [], egg: false
+        };
+      }
+      const stats = this.meta.characters[id];
+      if (id === 'firebug') {
+        stats.runs = Math.max(stats.runs, this.meta.runs);
+        stats.unlocked = Math.max(stats.unlocked, Math.min(27, this.meta.runs));
+      }
+      return stats;
     }
 
     character() { return FIREBUG_CHARACTERS[this.selectedCharacter]; }
@@ -186,7 +206,7 @@
         character: character.id, x: 0, y: 0, radius: 7,
         hp: character.hp, maxHp: character.hp, attack: character.attack, speed: character.speed,
         level: 1, xp: 0, nextXp: 13,
-        gold: 0, kills: 0, revives: 0,
+        gold: 0, kills: 0, revives: 0, goldSpent: 0, healing: 0,
         shootTimer: 0.2, pierceTimer: character.autoCooldown,
         attackInterval: character.interval, cooldownRate: 1, pickupRange: 55,
         multishot: 1, lifesteal: 0,
@@ -216,6 +236,7 @@
       this.spawnTimer = 0.4;
       this.runTime = 0;
       this.runRecorded = false;
+      this.endless = false;
       this.shake = 0;
       this.flash = 0;
       this.nextEnemyId = 1;
@@ -280,8 +301,17 @@
       }
       $('revive-button').addEventListener('click', () => this.revive());
       $('end-button').addEventListener('click', () => this.returnToStart());
+      $('continue-button').addEventListener('click', () => this.continueEndless());
       $('archive-button').addEventListener('click', () => this.openArchive());
       $('archive-close').addEventListener('click', () => this.closeArchive());
+      document.querySelectorAll('[data-archive-character]').forEach((button) => button.addEventListener('click', () => {
+        this.archiveCharacter = button.dataset.archiveCharacter;
+        this.updateArchive();
+      }));
+      document.querySelectorAll('[data-archive-section]').forEach((button) => button.addEventListener('click', () => {
+        this.archiveSection = button.dataset.archiveSection;
+        this.updateArchive();
+      }));
       $('sound-button').addEventListener('click', () => {
         this.audio.enabled = !this.audio.enabled;
         $('sound-button').textContent = `声音：${this.audio.enabled ? '开' : '关'}`;
@@ -416,7 +446,7 @@
       this.camera.y += (this.player.y - this.camera.y) * Math.min(1, dt * 7);
 
       if (this.waveTimer >= WAVE_DURATION) {
-        if (this.wave >= FINAL_WAVE) {
+        if (this.wave >= FINAL_WAVE && !this.endless) {
           const bossAlive = this.enemies.some((enemy) => enemy.type === 'boss' && !enemy.dead);
           if (!bossAlive) this.finishRun(true);
           else this.waveTimer = WAVE_DURATION;
@@ -425,8 +455,8 @@
           this.waveTimer = 0;
           this.showWaveBanner();
           if (this.wave === 2) for (let i = 0; i < 3; i += 1) this.spawnEnemy('spitter');
-          if (this.wave === 3) this.spawnEnemy('elite');
-          if (this.wave === 6) this.spawnEnemy('boss');
+          if (this.wave % 3 === 0) this.spawnEnemy('elite');
+          if (this.wave === 6 || (this.wave > 6 && this.wave % 5 === 0)) this.spawnEnemy('boss');
         }
       }
       this.updateHUD();
@@ -556,7 +586,9 @@
       }
       if (water && healing > 0) {
         const actual = Math.min(healing, healingCap);
+        const beforeHeal = this.player.hp;
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + actual);
+        this.player.healing += Math.max(0, this.player.hp - beforeHeal);
         this.damageTexts.push({ x: this.player.x, y: this.player.y - 25, value: `+${Math.round(actual)}`, life: 0.8, color: '#b9a4f2' });
       }
       for (let i = 0; i < 45; i += 1) {
@@ -590,7 +622,8 @@
     spawnEnemy(type) {
       const angle = Math.random() * TAU;
       const spawnDistance = random(245, 340);
-      const scale = this.wave >= 3 ? 1.1 : 1;
+      const scale = this.wave >= 30 ? 1.45 : this.wave >= 20 ? 1.25 : this.wave >= 10 ? 1.1 : 1;
+      const damageScale = this.wave >= 30 ? 1.35 : this.wave >= 20 ? 1.2 : this.wave >= 10 ? 1.08 : 1;
       const boss = type === 'boss';
       const elite = type === 'elite' || boss;
       const spitter = type === 'spitter';
@@ -602,7 +635,7 @@
         radius: boss ? 16 : elite ? 12 : 7,
         hp, maxHp: hp,
         speed: (boss ? 24 : elite ? 27 : spitter ? 31 : random(34, 43) + this.wave * 1.2) * (!elite && this.wave === 5 ? 1.15 : 1),
-        damage: boss ? 22 : elite ? 18 : 7 + this.wave,
+        damage: (boss ? 22 : elite ? 18 : 7 + this.wave) * damageScale,
         attackTimer: spitter ? 1.2 : random(0, 0.5),
         shotCount: 0,
         phase: 1, attackCount: 0,
@@ -810,6 +843,7 @@
       }
       const hpBefore = this.player.hp;
       if (this.player.lifesteal > 0) this.player.hp = Math.min(this.player.maxHp, this.player.hp + damage * this.player.lifesteal);
+      this.player.healing += Math.max(0, this.player.hp - hpBefore);
       CharacterRules.afterDamage(this, enemy, damage, this.player.hp > hpBefore);
       if (enemy.hp <= 0) this.killEnemy(enemy);
     }
@@ -883,6 +917,7 @@
       const cost = this.reviveCost();
       if (this.player.gold < cost) return;
       this.player.gold -= cost;
+      this.player.goldSpent += cost;
       this.player.revives += 1;
       this.player.hp = this.player.maxHp * 0.6;
       this.player.invulnerable = 3;
@@ -898,9 +933,20 @@
 
     finishRun(victory, quit = false) {
       if (!['playing', 'paused'].includes(this.mode)) return;
-      this.recordRun();
+      if (!victory) this.recordRun();
       this.setMode(victory ? 'victory' : 'dead');
       this.showResult(victory, quit);
+    }
+
+    continueEndless() {
+      if (this.mode !== 'victory') return;
+      this.endless = true;
+      this.wave = 7;
+      this.waveTimer = 0;
+      this.spawnTimer = 0.5;
+      this.player.invulnerable = 2;
+      this.setMode('playing');
+      this.showWaveBanner();
     }
 
     showResult(victory, quit = false) {
@@ -908,35 +954,87 @@
       $('result-title').textContent = victory ? '本次训练完成' : quit ? '训练主动中止' : '数据采集中止';
       const level = this.player.level;
       const character = this.character();
-      $('death-quote').textContent = victory
-        ? character.victoryQuote
-        : character.deathQuotes.find((quote) => level >= quote.level).text;
+      const archive = FIREBUG_ARCHIVE[character.id];
+      const deathLine = archive.death.find((entry) => {
+        const threshold = entry.tag.match(/Lv\s*≥\s*(\d+)/);
+        return threshold && level >= Number(threshold[1]);
+      }) || archive.death[archive.death.length - 1];
+      $('death-quote').textContent = victory ? character.victoryQuote : deathLine.text;
       $('result-wave').textContent = String(this.wave).padStart(2, '0');
       $('result-level').textContent = level;
       $('result-kills').textContent = this.player.kills;
       $('result-gold').textContent = this.player.gold;
+      $('continue-button').classList.toggle('hidden', !victory);
       const cost = this.reviveCost();
       $('revive-cost').textContent = cost;
       $('revive-button').classList.toggle('hidden', victory || quit);
       $('revive-note').classList.toggle('hidden', victory || quit);
       $('revive-button').disabled = this.player.gold < cost;
-      const water = this.player.character === 'waterbug';
-      const fire = this.player.character === 'firebug';
-      $('revive-note').textContent = this.player.gold >= cost
-        ? water ? `${cost} 金币把命赎回来。你终于学会走黑路了，这究竟是成长还是退步？` : fire ? `${cost} 金币买回一局数据？可以，但这顶多能让面板记录华丽一些。` : `${cost} 金币续一局数据。下次别再让实验人员看笑话。`
-        : water ? `钱不够，还差 ${cost - this.player.gold}。黑暗里连一块硬币都摸不出来——怕黑，还穷。` : fire ? `连 ${cost} 都掏不出来，还差 ${cost - this.player.gold}。这么穷，还想把一切握在手里？` : `复活预算不足，还差 ${cost - this.player.gold}。训练场不接受赊账。`;
+      const reviveTemplate = this.player.gold >= cost ? archive.revive.enough : archive.revive.insufficient;
+      $('revive-note').textContent = reviveTemplate.replaceAll('{c}', cost).replaceAll('{g}', Math.max(0, cost - this.player.gold));
     }
 
     recordRun() {
       if (this.runRecorded) return;
       this.runRecorded = true;
-      if (this.player.character === 'firebug') this.meta.runs += 1;
-      else if (this.player.character === 'waterbug') this.meta.waterRuns = (this.meta.waterRuns || 0) + 1;
+      const id = this.player.character;
+      const stats = this.characterStats(id);
+      stats.runs += 1;
+      stats.unlocked = Math.min(27, stats.runs);
+      stats.kills += this.player.kills;
+      stats.revives += this.player.revives;
+      stats.goldSpent += this.player.goldSpent;
+      stats.healing += this.player.healing;
+      stats.bestWave = Math.max(stats.bestWave, this.wave);
+      stats.bestLevel = Math.max(stats.bestLevel, this.player.level);
+      stats.lastLevel = this.player.level;
+      if (this.wave >= 22) stats.wave22Runs += 1;
+      if (this.wave >= 25) stats.wave25Runs += 1;
+      if (this.wave >= 28) stats.wave28Runs += 1;
+      if (id === 'firebug') this.meta.runs += 1;
+      else if (id === 'waterbug') this.meta.waterRuns = (this.meta.waterRuns || 0) + 1;
       else this.meta.otherRuns = (this.meta.otherRuns || 0) + 1;
       this.meta.kills += this.player.kills;
       this.meta.bestWave = Math.max(this.meta.bestWave, this.wave);
+      const unlockedAchievements = [];
+      FIREBUG_ARCHIVE[id].achievements.forEach((achievement, index) => {
+        if (this.achievementUnlocked(id, index, stats) && !stats.achievements.includes(index)) {
+          stats.achievements.push(index);
+          unlockedAchievements.push(achievement.name);
+        }
+      });
+      if (!stats.egg && this.easterEggUnlocked(id, stats)) {
+        stats.egg = true;
+        unlockedAchievements.push(FIREBUG_ARCHIVE[id].easterEgg.name);
+      }
       this.saveMeta();
       this.updateArchive();
+      if (unlockedAchievements.length) this.toast(`新档案解锁 · ${unlockedAchievements.join('、')}`);
+    }
+
+    achievementUnlocked(id, index, stats) {
+      const conditions = {
+        firebug: [stats.bestWave >= 25, stats.kills >= 1200],
+        waterbug: [stats.revives >= 8, stats.kills >= 900],
+        chinanyou: [stats.bestWave >= 28, stats.kills >= 900],
+        luoluo: [stats.healing >= 2500, stats.revives >= 8],
+        kuiwu: [stats.kills >= 1200, stats.bestWave >= 25],
+        nannan: [stats.kills >= 1200, stats.wave22Runs >= 7],
+        baiyue: [stats.kills >= 900, stats.bestWave >= 25],
+        aoyin: [stats.kills >= 1200, stats.bestWave >= 25],
+        shili: [stats.revives >= 20, stats.goldSpent >= 20000000],
+        shumo: [stats.kills >= 2000, stats.revives >= 25]
+      };
+      return conditions[id][index];
+    }
+
+    easterEggUnlocked(id, stats) {
+      if (id === 'firebug') return stats.lastLevel >= 80 && stats.lastLevel <= 89;
+      if (id === 'waterbug') return stats.revives >= 5;
+      if (id === 'chinanyou') return stats.runs >= 10 && stats.lastLevel <= 50;
+      if (id === 'luoluo') return stats.runs >= 10 && stats.revives >= 4 && stats.lastLevel < 30;
+      if (id === 'kuiwu') return stats.bestWave >= 28 && stats.kills >= 2000;
+      return stats.runs >= 10 && stats.bestWave >= 25;
     }
 
     returnToStart() {
@@ -1105,6 +1203,7 @@
     updateHUD() {
       if (!this.player) return;
       $('wave-value').textContent = String(this.wave).padStart(2, '0');
+      document.querySelector('.wave-readout strong span:last-child').textContent = this.endless ? '∞' : '06';
       $('wave-progress').style.width = `${clamp(this.waveTimer / WAVE_DURATION * 100, 0, 100)}%`;
       $('kill-value').textContent = this.player.kills;
       $('gold-value').textContent = this.player.gold;
@@ -1151,7 +1250,7 @@
         5: '赏金狂热：移速提升 · 金币增加',
         6: '最终反应：击败零号畸变体'
       };
-      $('wave-banner-note').textContent = notices[this.wave] || '训练数据记录中';
+      $('wave-banner-note').textContent = notices[this.wave] || (this.wave > 6 ? '无尽训练 · 数据持续采集中' : '训练数据记录中');
       const banner = $('wave-banner');
       banner.classList.remove('hidden');
       banner.style.animation = 'none';
@@ -1172,6 +1271,7 @@
     }
 
     openArchive() {
+      this.archiveCharacter = this.selectedCharacter;
       this.updateArchive();
       this.setMode('archive');
     }
@@ -1179,18 +1279,40 @@
     closeArchive() { this.setMode('start'); }
 
     updateArchive() {
-      const unlocked = Math.min(3, this.meta.runs);
-      $('archive-count').textContent = `${Math.min(300, this.meta.runs)} / 300`;
-      $('archive-progress').textContent = `${Math.min(30, this.meta.runs)} / 30`;
-      const entries = [
-        { title: '初见 · 原初训练者', text: '许烛。这个名字被写在最前面，因为他是第一个自愿留下来的人，也是第一位赞同这项训练计划的人。' },
-        { title: '熟识 · 双枪', text: '他对手上那两把枪了如指掌，靠近他之前你会先看到黑漆漆的枪口，再是他清澈的浅蓝色眼眸。' },
-        { title: '共鸣 · 不愿就此结束', text: '濒死时他的嘴唇动了动，没人知道那一瞬间他说了些什么，但训练室的时间流逝真的有一刹那的停滞。' }
-      ];
-        $('archive-list').innerHTML = entries.map((entry, index) => index < unlocked
-          ? `<article class="archive-entry"><small>ARCHIVE 0${index + 1}</small><h3>${entry.title}</h3><p>${entry.text}</p></article>`
-          : `<article class="archive-entry locked"><small>ARCHIVE 0${index + 1}</small><span class="lock-label">完成第 ${index + 1} 局解锁</span><h3>数据未收录</h3><p>■■■■■■■■■■■■■■■■■■■■■■■■</p></article>`
+      const id = this.archiveCharacter || this.selectedCharacter;
+      const data = FIREBUG_ARCHIVE[id];
+      const stats = this.characterStats(id);
+      const unlocked = stats.unlocked;
+      const total = Object.keys(FIREBUG_ARCHIVE).reduce((sum, characterId) => {
+        const current = this.characterStats(characterId);
+        return sum + current.unlocked + current.achievements.length + (current.egg ? 1 : 0);
+      }, 0);
+      const characterTotal = unlocked + stats.achievements.length + (stats.egg ? 1 : 0);
+      $('archive-count').textContent = `${total} / 300`;
+      $('archive-progress').textContent = `${characterTotal} / 30`;
+      $('archive-number').textContent = String(Object.keys(FIREBUG_ARCHIVE).indexOf(id) + 1).padStart(2, '0');
+      $('archive-character-name').textContent = `${data.name} / ${data.realName}`;
+      $('archive-character-stats').textContent = `训练 ${stats.runs} 局 · 击杀 ${stats.kills} · 最佳波次 ${stats.bestWave} · 复活 ${stats.revives}`;
+      document.querySelectorAll('[data-archive-character]').forEach((button) => button.classList.toggle('active', button.dataset.archiveCharacter === id));
+      document.querySelectorAll('[data-archive-section]').forEach((button) => button.classList.toggle('active', button.dataset.archiveSection === this.archiveSection));
+
+      if (this.archiveSection === 'records') {
+        const details = data.details.map((entry, index) => ({ ...entry, unlocked: index < unlocked, requirement: `完成第 ${index + 1} 局解锁` }));
+        const profile = data.profile.map((entry, index) => ({ title: entry.label, text: entry.value, unlocked: index + 3 < unlocked, requirement: `完成第 ${index + 4} 局解锁` }));
+        $('archive-list').innerHTML = [...details, ...profile].map((entry, index) => entry.unlocked
+          ? `<article class="archive-entry"><small>ARCHIVE ${String(index + 1).padStart(2, '0')}</small><h3>${entry.type ? `${entry.type} · ${entry.title}` : entry.title}</h3><p class="entry-text">${entry.text}</p></article>`
+          : `<article class="archive-entry locked"><small>ARCHIVE ${String(index + 1).padStart(2, '0')}</small><span class="lock-label">${entry.requirement}</span><h3>数据未收录</h3><p>■■■■■■■■■■■■■■■■■■■■■■■■</p></article>`
         ).join('');
+      } else if (this.archiveSection === 'achievements') {
+        $('archive-list').innerHTML = data.achievements.map((entry, index) => {
+          const unlockedAchievement = stats.achievements.includes(index);
+          return `<article class="archive-entry achievement ${unlockedAchievement ? '' : 'locked'}"><small>ACHIEVEMENT 0${index + 1}</small><h3>${entry.icon} ${entry.name}</h3><p>${entry.description}</p><span class="req">${unlockedAchievement ? '已达成' : entry.requirement}</span></article>`;
+        }).join('');
+      } else {
+        $('archive-list').innerHTML = stats.egg
+          ? `<article class="archive-entry egg-unlocked"><small>SECRET ARCHIVE</small><h3>${data.easterEgg.name}</h3><p class="entry-text">${data.easterEgg.text}</p><span class="req">已解锁</span></article>`
+          : '<article class="archive-entry locked"><small>SECRET ARCHIVE</small><h3>专属彩蛋尚未触发</h3><p>这份记录仍藏在训练数据的缝隙里。</p></article>';
+      }
     }
 
     worldToScreen(x, y) {
