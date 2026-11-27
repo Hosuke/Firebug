@@ -68,6 +68,7 @@
       this.context.imageSmoothingEnabled = false;
       this.fireSprite = StackFactory.createFire();
       this.waterSprite = null;
+      this.characterSprites = new Map();
       this.eliteSprite = StackFactory.createElite();
       this.crawlerFrames = StackFactory.createCrawler();
       this.audio = new AudioBus();
@@ -149,7 +150,9 @@
         if (!this.waterSprite) this.waterSprite = StackFactory.createWater();
         return this.waterSprite;
       }
-      return this.fireSprite;
+      if (this.selectedCharacter === 'firebug') return this.fireSprite;
+      if (!this.characterSprites.has(this.selectedCharacter)) this.characterSprites.set(this.selectedCharacter, StackFactory.createCharacter(this.selectedCharacter));
+      return this.characterSprites.get(this.selectedCharacter);
     }
 
     selectCharacter(id) {
@@ -166,7 +169,8 @@
       $('operator-title').textContent = character.title;
       $('operator-name').textContent = character.name;
       $('operator-real').textContent = `${character.realName} · ${character.element}`;
-      $('operator-element').textContent = character.id === 'firebug' ? 'ALL' : 'DARK';
+      const elementLabels = { firebug: 'ALL', waterbug: 'DARK', chinanyou: 'LIGHT', luoluo: 'FIRE', kuiwu: 'EARTH', nannan: 'VOLT', baiyue: 'LIGHT', aoyin: 'ALL', shili: 'ICE', shumo: 'TOXIN' };
+      $('operator-element').textContent = elementLabels[character.id];
       $('operator-hp').textContent = character.hp;
       $('operator-attack').textContent = character.attack;
       $('operator-description').textContent = character.roleDescription;
@@ -194,6 +198,7 @@
         invulnerable: 0, passiveUsed: false, overdrive: 0,
         facing: 0, animationTime: 0, moving: false
       };
+      CharacterRules.prepare(this);
       this.camera = { x: 0, y: 0 };
       this.enemies = [];
       this.projectiles = [];
@@ -201,6 +206,7 @@
       this.particles = [];
       this.damageTexts = [];
       this.rings = [];
+      this.areas = [];
       this.pendingSpawns = [];
       this.strikes = [];
       this.weatherTimer = 8;
@@ -439,10 +445,12 @@
       if (this.player.moving) {
         const length = Math.hypot(dx, dy);
         const magnitude = Math.min(1, length);
-        this.player.x = clamp(this.player.x + dx / length * this.player.speed * magnitude * dt, -ARENA, ARENA);
-        this.player.y = clamp(this.player.y + dy / length * this.player.speed * magnitude * dt, -ARENA, ARENA);
+        const moveSpeed = this.player.speed * CharacterRules.moveMultiplier(this);
+        this.player.x = clamp(this.player.x + dx / length * moveSpeed * magnitude * dt, -ARENA, ARENA);
+        this.player.y = clamp(this.player.y + dy / length * moveSpeed * magnitude * dt, -ARENA, ARENA);
         this.player.animationTime += dt * 9;
       }
+      CharacterRules.update(this, dt);
 
       const target = this.nearestEnemy(430);
       if (this.mouse.active) {
@@ -454,7 +462,7 @@
 
       if (target && this.player.shootTimer <= 0) {
         this.fireAt(target, false);
-        this.player.shootTimer = this.player.attackInterval;
+        this.player.shootTimer = this.player.attackInterval / CharacterRules.actionSpeed(this);
       }
       if (target && this.player.pierceTimer <= 0) {
         this.fireAt(target, true);
@@ -478,6 +486,7 @@
     }
 
     fireAt(target, piercing) {
+      if (CharacterRules.fireAt(this, target, piercing)) return;
       const baseAngle = Math.atan2(target.y - this.player.y, target.x - this.player.x);
       const count = piercing ? 1 : this.player.multishot;
       const water = this.player.character === 'waterbug';
@@ -502,6 +511,7 @@
     }
 
     castDual() {
+      if (CharacterRules.castDual(this)) return;
       if (this.mode !== 'playing' || this.player.dualCooldown > 0) return;
       const water = this.player.character === 'waterbug';
       const target = this.nearestEnemy(500);
@@ -526,6 +536,7 @@
     }
 
     castFlame() {
+      if (CharacterRules.castFlame(this)) return;
       if (this.mode !== 'playing' || this.player.flameCooldown > 0) return;
       const water = this.player.character === 'waterbug';
       this.player.flameCooldown = (water ? 8 : 9) * this.player.cooldownRate;
@@ -624,6 +635,7 @@
       for (const enemy of this.enemies) {
         if (enemy.dead) continue;
         const heavy = enemy.type === 'elite' || enemy.type === 'boss';
+        const enemySpeed = enemy.speed * (enemy.slowed > 0 ? 0.55 : 1);
         enemy.animationTime += dt * (heavy ? 4 : 7);
         enemy.attackTimer -= dt;
         enemy.chargeCooldown -= dt;
@@ -637,6 +649,7 @@
           }
         }
         if (enemy.dead) continue;
+        if (CharacterRules.updateEnemy(this, enemy, dt) || enemy.dead) continue;
         if (enemy.type === 'boss') this.updateBossPhase(enemy);
         const dx = this.player.x - enemy.x;
         const dy = this.player.y - enemy.y;
@@ -671,7 +684,7 @@
           enemy.x = clamp(enemy.x + enemy.chargeDX * 245 * dt, -ARENA, ARENA);
           enemy.y = clamp(enemy.y + enemy.chargeDY * 245 * dt, -ARENA, ARENA);
           if (distance(enemy, this.player) < enemy.radius + this.player.radius + 3) {
-          this.hurtPlayer(enemy.damage * 1.35);
+          this.hurtPlayer(enemy.damage * 1.35, null, enemy);
             enemy.chargeTime = 0;
           }
           continue;
@@ -687,23 +700,23 @@
 
         if (enemy.type === 'spitter') {
           if (length < 115) {
-            enemy.x -= dx / length * enemy.speed * dt;
-            enemy.y -= dy / length * enemy.speed * dt;
+            enemy.x -= dx / length * enemySpeed * dt;
+            enemy.y -= dy / length * enemySpeed * dt;
           } else if (length > 215) {
-            enemy.x += dx / length * enemy.speed * dt;
-            enemy.y += dy / length * enemy.speed * dt;
+            enemy.x += dx / length * enemySpeed * dt;
+            enemy.y += dy / length * enemySpeed * dt;
           }
           if (enemy.attackTimer <= 0 && length < 310) {
             enemy.attackTimer = 2.35;
             this.fireHostile(enemy, Math.atan2(dy, dx), 150, enemy.damage);
           }
         } else if (length > this.player.radius + enemy.radius + 1) {
-          enemy.x += dx / length * enemy.speed * dt;
-          enemy.y += dy / length * enemy.speed * dt;
+          enemy.x += dx / length * enemySpeed * dt;
+          enemy.y += dy / length * enemySpeed * dt;
         }
         if (length <= this.player.radius + enemy.radius + 1 && enemy.attackTimer <= 0) {
           enemy.attackTimer = heavy ? 1.05 : 0.85;
-          this.hurtPlayer(enemy.damage);
+          this.hurtPlayer(enemy.damage, null, enemy);
         }
       }
 
@@ -744,7 +757,7 @@
       this.projectiles.push({
         hostile: true, x: enemy.x, y: enemy.y - 4,
         vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-        radius: 3, damage, element, life: 3, color, hit: new Set()
+        radius: 3, damage, element, sourceId: enemy.id, sourceX: enemy.x, sourceY: enemy.y, life: 3, color, hit: new Set()
       });
     }
 
@@ -756,7 +769,8 @@
         if (projectile.life <= 0) continue;
         if (projectile.hostile) {
           if (distance(projectile, this.player) <= projectile.radius + this.player.radius) {
-            this.hurtPlayer(projectile.damage, projectile.element);
+            const attacker = this.enemies.find((enemy) => enemy.id === projectile.sourceId) || { x: projectile.sourceX, y: projectile.sourceY };
+            this.hurtPlayer(projectile.damage, projectile.element, attacker);
             projectile.life = 0;
           }
           continue;
@@ -766,6 +780,7 @@
           if (distance(projectile, enemy) <= projectile.radius + enemy.radius) {
             projectile.hit.add(enemy.id);
             this.damageEnemy(enemy, projectile.damage, projectile.element);
+            CharacterRules.onHit(this, enemy);
             projectile.piercing -= 1;
             if (projectile.piercing <= 0) {
               projectile.life = 0;
@@ -782,16 +797,20 @@
       const weakness = element === enemy.weak ? 1.35 : 1;
       const overdrive = this.player.overdrive > 0 ? 7 : 1;
       const bloodlust = this.player.character === 'waterbug' ? 1 + this.player.lowDamageCap * (1 - Math.max(0, this.player.hp) / this.player.maxHp) : 1;
-      const damage = Math.max(1, Math.round(amount * weakness * overdrive * bloodlust));
+      this.enemyElement = enemy.weak;
+      const custom = CharacterRules.outgoing(this, element) * (enemy.analyzed > 0 ? 1.35 : 1);
+      const damage = Math.max(1, Math.round(amount * weakness * overdrive * bloodlust * custom));
       enemy.hp -= damage;
       enemy.hitFlash = 1;
       if (showText) {
         this.damageTexts.push({ x: enemy.x + random(-4, 4), y: enemy.y - 15, value: damage, life: 0.65, color: weakness > 1 ? '#f2d58b' : '#d9e5e6' });
       }
       for (let i = 0; i < 3; i += 1) {
-        this.particles.push({ x: enemy.x, y: enemy.y - 4, vx: random(-35, 35), vy: random(-45, 10), life: 0.3, maxLife: 0.3, color: ELEMENTS[element].color, size: 1.5 });
+        this.particles.push({ x: enemy.x, y: enemy.y - 4, vx: random(-35, 35), vy: random(-45, 10), life: 0.3, maxLife: 0.3, color: ELEMENTS[element]?.color || '#87b978', size: 1.5 });
       }
+      const hpBefore = this.player.hp;
       if (this.player.lifesteal > 0) this.player.hp = Math.min(this.player.maxHp, this.player.hp + damage * this.player.lifesteal);
+      CharacterRules.afterDamage(this, enemy, damage, this.player.hp > hpBefore);
       if (enemy.hp <= 0) this.killEnemy(enemy);
     }
 
@@ -801,7 +820,8 @@
       this.player.kills += 1;
       const boss = enemy.type === 'boss';
       const elite = enemy.type === 'elite' || boss;
-      this.player.gold += boss ? 200 : elite ? 45 : this.wave === 5 ? 6 : 4;
+      this.player.gold += Math.round((boss ? 200 : elite ? 45 : this.wave === 5 ? 6 : 4) * CharacterRules.goldMultiplier(this));
+      CharacterRules.onKill(this, enemy);
       this.gems.push({ x: enemy.x, y: enemy.y, value: boss ? 25 : elite ? 10 : 2, radius: 3, time: 0 });
       for (let i = 0; i < (elite ? 28 : 9); i += 1) {
         this.particles.push({ x: enemy.x, y: enemy.y - 4, vx: random(-75, 75), vy: random(-85, 45), life: random(0.25, 0.7), maxLife: 0.7, color: i % 3 ? '#765477' : '#e26673', size: random(1, 3) });
@@ -812,21 +832,23 @@
       }
     }
 
-    hurtPlayer(amount, element = null) {
-      if (this.player.invulnerable > 0 || this.mode !== 'playing') return;
+    hurtPlayer(amount, element = null, attacker = null, ignoreInvulnerable = false) {
+      if ((!ignoreInvulnerable && this.player.invulnerable > 0) || this.mode !== 'playing') return;
       if (this.player.character === 'waterbug' && element === 5) amount *= 1.05;
       if (this.player.character === 'waterbug' && element === 4) amount *= 1.1;
+      amount = CharacterRules.incoming(this, amount, element, attacker) * CharacterRules.defenseMultiplier(this);
       this.player.hp -= amount;
-      this.player.invulnerable = 0.35;
+      if (!ignoreInvulnerable) this.player.invulnerable = 0.35;
       this.shake = 4;
       this.flash = 0.45;
       this.audio.hit();
       this.damageTexts.push({ x: this.player.x, y: this.player.y - 25, value: `-${Math.round(amount)}`, life: 0.7, color: '#f27a86' });
+      if (!ignoreInvulnerable) CharacterRules.onHurt(this, attacker, amount);
       if (this.player.hp <= 0) {
         if (this.player.character === 'waterbug') {
           if (Math.random() < this.player.reviveChance) this.triggerPassive();
           else this.die();
-        } else if (!this.player.passiveUsed) this.triggerPassive();
+        } else if (this.player.character === 'firebug' && !this.player.passiveUsed) this.triggerPassive();
         else this.die();
       }
     }
@@ -854,7 +876,7 @@
       this.showResult(false);
     }
 
-    reviveCost() { return 120 * (this.player.revives + 1); }
+    reviveCost() { return Math.round(120 * (this.player.revives + 1) * CharacterRules.reviveMultiplier(this)); }
 
     revive() {
       if (this.mode !== 'dead') return;
@@ -899,16 +921,18 @@
       $('revive-note').classList.toggle('hidden', victory || quit);
       $('revive-button').disabled = this.player.gold < cost;
       const water = this.player.character === 'waterbug';
+      const fire = this.player.character === 'firebug';
       $('revive-note').textContent = this.player.gold >= cost
-        ? water ? `${cost} 金币把命赎回来。你终于学会走黑路了，这究竟是成长还是退步？` : `${cost} 金币买回一局数据？可以，但这顶多能让面板记录华丽一些。`
-        : water ? `钱不够，还差 ${cost - this.player.gold}。黑暗里连一块硬币都摸不出来——怕黑，还穷。` : `连 ${cost} 都掏不出来，还差 ${cost - this.player.gold}。这么穷，还想把一切握在手里？`;
+        ? water ? `${cost} 金币把命赎回来。你终于学会走黑路了，这究竟是成长还是退步？` : fire ? `${cost} 金币买回一局数据？可以，但这顶多能让面板记录华丽一些。` : `${cost} 金币续一局数据。下次别再让实验人员看笑话。`
+        : water ? `钱不够，还差 ${cost - this.player.gold}。黑暗里连一块硬币都摸不出来——怕黑，还穷。` : fire ? `连 ${cost} 都掏不出来，还差 ${cost - this.player.gold}。这么穷，还想把一切握在手里？` : `复活预算不足，还差 ${cost - this.player.gold}。训练场不接受赊账。`;
     }
 
     recordRun() {
       if (this.runRecorded) return;
       this.runRecorded = true;
       if (this.player.character === 'firebug') this.meta.runs += 1;
-      else this.meta.waterRuns = (this.meta.waterRuns || 0) + 1;
+      else if (this.player.character === 'waterbug') this.meta.waterRuns = (this.meta.waterRuns || 0) + 1;
+      else this.meta.otherRuns = (this.meta.otherRuns || 0) + 1;
       this.meta.kills += this.player.kills;
       this.meta.bestWave = Math.max(this.meta.bestWave, this.wave);
       this.saveMeta();
@@ -932,7 +956,7 @@
         }
         if (currentDistance < 10) {
           gem.collected = true;
-          this.player.xp += gem.value;
+          this.player.xp += Math.max(1, Math.round(gem.value * CharacterRules.xpMultiplier(this)));
           this.audio.tone(620, 0.05, 0.01, 'sine', 100);
         }
       }
@@ -978,7 +1002,31 @@
         { role: 'firebug', unique: 'thunder', name: '雷痕', glyph: '×8', tag: '火虫专属', description: '刺入伤害提高，贯穿目标由 5 个增至 8 个。', apply: (p) => { p.pierceDamage = 2.2; p.pierceCount = 8; p.upgrades.thunder = true; } },
         { role: 'waterbug', unique: 'soul', name: '残魂锋刃', glyph: '90', tag: '水虫专属', description: '低血增伤上限由 60% 提高至 90%。', apply: (p) => { p.lowDamageCap = 0.9; p.upgrades.soul = true; } },
         { role: 'waterbug', unique: 'boomerang', name: '回旋镖幕', glyph: '16', tag: '水虫专属', description: '飞镖增至 16 枚，每枚贯穿 3 个目标。', apply: (p) => { p.dualCount = 16; p.dualPierce = 3; p.upgrades.boomerang = true; } },
-        { role: 'waterbug', unique: 'appetite', name: '深暗胃口', glyph: 'AOE', tag: '水虫专属', description: '暗噬范围由 76 扩大至 94，回血上限不变。', apply: (p) => { p.flameRadius = 94; p.upgrades.appetite = true; } }
+        { role: 'waterbug', unique: 'appetite', name: '深暗胃口', glyph: 'AOE', tag: '水虫专属', description: '暗噬范围由 76 扩大至 94，回血上限不变。', apply: (p) => { p.flameRadius = 94; p.upgrades.appetite = true; } },
+        { role: 'chinanyou', unique: 'records', name: '深度病历', glyph: '+3S', tag: '迟难佑专属', description: '解析持续时间由 6 秒提高至 9 秒。', apply: (p) => { p.analyzeDuration = 9; p.upgrades.records = true; } },
+        { role: 'chinanyou', unique: 'sedation', name: '强制镇静', glyph: 'STUN', tag: '迟难佑专属', description: '强控与缠绕类控制时间额外增加 1.5 秒。', apply: (p) => { p.stunDuration = 4.5; p.upgrades.sedation = true; } },
+        { role: 'chinanyou', unique: 'dependence', name: '依赖关系', glyph: '+4%', tag: '迟难佑专属', description: '斯德哥尔摩触发概率由 8% 提高至 12%。', apply: (p) => { p.charmChance = 0.12; p.upgrades.dependence = true; } },
+        { role: 'luoluo', unique: 'bloodbank', name: '血库扩容', glyph: '+8%', tag: '落落专属', description: '吸血额外提高 8 个百分点。', apply: (p) => { p.lifesteal += 0.08; p.upgrades.bloodbank = true; } },
+        { role: 'luoluo', unique: 'painmemory', name: '痛觉残留', glyph: '+10', tag: '落落专属', description: '血引永久叠伤初始获得 10% 加成。', apply: (p) => { p.damageGrowth += 0.1; p.upgrades.painmemory = true; } },
+        { role: 'luoluo', unique: 'silvercage', name: '银丝牢笼', glyph: 'AOE', tag: '落落专属', description: '血引范围由 100 扩大至 120。', apply: (p) => { p.flameRadius = 120; p.upgrades.silvercage = true; } },
+        { role: 'kuiwu', unique: 'daisy', name: '白菊本色', glyph: 'SELF', tag: '魁梧专属', description: '受到光属性伤害的额外倍率由 15% 降至 5%。', apply: (p) => { p.lightDamageMultiplier = 1.05; p.upgrades.daisy = true; } },
+        { role: 'kuiwu', unique: 'roots', name: '盘根错节', glyph: '+1.5', tag: '魁梧专属', description: '缠绕控制时间额外增加 1.5 秒。', apply: (p) => { p.stunDuration = 4.5; p.upgrades.roots = true; } },
+        { role: 'kuiwu', unique: 'feedback', name: '反哺', glyph: '+10', tag: '魁梧专属', description: '反伤触发概率由 15% 提高至 25%。', apply: (p) => { p.reflectChance = 0.25; p.upgrades.feedback = true; } },
+        { role: 'nannan', unique: 'safezone', name: '安全区', glyph: '-8%', tag: '楠楠专属', description: '受到的伤害额外降低 8%。', apply: (p) => { p.damageTaken *= 0.92; p.upgrades.safezone = true; } },
+        { role: 'nannan', unique: 'overflow', name: '数据溢出', glyph: 'OVER', tag: '楠楠专属', description: '每次击杀的成长数值额外提高 0.05 个百分点。', apply: (p) => { p.killGrowthRate = 0.00135; p.upgrades.overflow = true; } },
+        { role: 'nannan', unique: 'secondescape', name: '二次逃避', glyph: '-2S', tag: '楠楠专属', description: '逃避冷却时间缩短 20%。', apply: (p) => { p.qCooldownRate = 0.8; p.upgrades.secondescape = true; } },
+        { role: 'baiyue', unique: 'firstfaith', name: '初信', glyph: '+2%', tag: '白月专属', description: '立即获得 2% 吸血，使信仰可以开始累积。', apply: (p) => { p.lifesteal += 0.02; p.upgrades.firstfaith = true; } },
+        { role: 'baiyue', unique: 'wings', name: '共生羽翼', glyph: '-1', tag: '白月专属', description: '孤独造成的每秒失血由 3 点降至 2 点。', apply: (p) => { p.drainAmount = 2; p.upgrades.wings = true; } },
+        { role: 'baiyue', unique: 'stigma', name: '圣痕', glyph: '×1.5', tag: '白月专属', description: '信仰提供的伤害成长提高 50%。', apply: (p) => { p.faithPower = 1.5; p.upgrades.stigma = true; } },
+        { role: 'aoyin', unique: 'revision', name: '删改', glyph: '+1S', tag: '拗音专属', description: '涂改可回溯的记录由 3 秒前改为 4 秒前。', apply: (p) => { p.rewindSeconds = 4; p.upgrades.revision = true; } },
+        { role: 'aoyin', unique: 'inkstain', name: '墨渍', glyph: '+2S', tag: '拗音专属', description: '落笔墨池持续时间由 5 秒提高至 7 秒。', apply: (p) => { p.inkDuration = 7; p.upgrades.inkstain = true; } },
+        { role: 'aoyin', unique: 'confidence', name: '自我肯定', glyph: 'OK', tag: '拗音专属', description: '受到的伤害额外降低 5%。', apply: (p) => { p.damageTaken *= 0.95; p.upgrades.confidence = true; } },
+        { role: 'shili', unique: 'palette', name: '调色盘', glyph: '+3S', tag: '诗礼专属', description: '染色重写弱点的时间由 6 秒提高至 9 秒。', apply: (p) => { p.weaknessDuration = 9; p.upgrades.palette = true; } },
+        { role: 'shili', unique: 'negative', name: '留白', glyph: 'FAR', tag: '诗礼专属', description: '远距离受到伤害的减伤倍率由 20% 提高至 30%。', apply: (p) => { p.rangedDefense = 0.7; p.upgrades.negative = true; } },
+        { role: 'shili', unique: 'fleshpaint', name: '血肉颜料', glyph: 'DOT', tag: '诗礼专属', description: '描痕持续伤害由 0.25 倍提高至 0.4 倍攻击。', apply: (p) => { p.markDamage = 0.4; p.upgrades.fleshpaint = true; } },
+        { role: 'shumo', unique: 'clouds', name: '黑云密布', glyph: '+2S', tag: '书墨专属', description: '黑云毒伤持续时间由 4 秒提高至 6 秒。', apply: (p) => { p.poisonDuration = 6; p.upgrades.clouds = true; } },
+        { role: 'shumo', unique: 'fun', name: '恶趣味', glyph: '+2S', tag: '书墨专属', description: '引诱倒戈持续时间由 6 秒提高至 8 秒。', apply: (p) => { p.charmDuration = 8; p.upgrades.fun = true; } },
+        { role: 'shumo', unique: 'fireworks', name: '烟火大会', glyph: '-3S', tag: '书墨专属', description: '黑色烟火的触发间隔由 10 秒缩短至 7 秒。', apply: (p) => { p.blackFireInterval = 7; p.upgrades.fireworks = true; } }
       ];
       const eligible = upgrades.filter((upgrade) => (!upgrade.role || upgrade.role === this.player.character) && (!upgrade.unique || !this.player.upgrades[upgrade.unique]) && (!upgrade.available || upgrade.available(this.player)));
       const characterCards = eligible.filter((upgrade) => upgrade.role);
@@ -1074,8 +1122,8 @@
       $('flame-name').textContent = character.flame;
       $('auto-skill-name').textContent = character.auto;
       $('pierce-cooldown').textContent = this.player.pierceTimer > 0 ? `${character.autoElement} · ${this.player.pierceTimer.toFixed(1)}s` : `${character.autoElement} · 就绪`;
-      this.updateSkillHUD('dual', this.player.dualCooldown, (character.id === 'waterbug' ? 11 : 10) * this.player.cooldownRate);
-      this.updateSkillHUD('flame', this.player.flameCooldown, (character.id === 'waterbug' ? 8 : 9) * this.player.cooldownRate);
+      this.updateSkillHUD('dual', this.player.dualCooldown, character.qCooldown * this.player.cooldownRate);
+      this.updateSkillHUD('flame', this.player.flameCooldown, character.eCooldown * this.player.cooldownRate);
       $('passive-banner').classList.toggle('hidden', this.player.overdrive <= 0);
       $('overdrive-time').textContent = this.player.overdrive.toFixed(1);
       const elite = this.enemies.find((enemy) => enemy.type === 'boss' && !enemy.dead) || this.enemies.find((enemy) => enemy.type === 'elite' && !enemy.dead);
@@ -1173,6 +1221,7 @@
       this.drawFloor();
       this.drawGems();
       this.drawRings();
+      this.drawAreas();
       this.drawStrikes();
 
       const drawables = this.enemies.map((enemy) => ({ y: enemy.y, type: 'enemy', value: enemy }));
@@ -1362,12 +1411,33 @@
         context.drawImage(sprite, -12, -5);
       }
       context.restore();
-      context.fillStyle = ELEMENTS[enemy.weak].color;
-      context.fillRect(Math.round(point.x) - 1, Math.round(point.y) - (boss ? 68 : heavy ? 48 : 28), 3, 3);
+      if (!CharacterRules.weakHidden(this)) {
+        context.fillStyle = ELEMENTS[enemy.weak].color;
+        context.fillRect(Math.round(point.x) - 1, Math.round(point.y) - (boss ? 68 : heavy ? 48 : 28), 3, 3);
+      }
+      if (enemy.analyzed > 0 || enemy.stunned > 0 || enemy.charmed > 0) {
+        context.strokeStyle = enemy.charmed > 0 ? '#89c979' : enemy.stunned > 0 ? '#82dce8' : '#f0d88a';
+        context.beginPath();
+        context.ellipse(point.x, point.y + 2, enemy.radius + 4, (enemy.radius + 4) * 0.55, 0, 0, TAU);
+        context.stroke();
+      }
       if (enemy.burn > 0) {
         context.fillStyle = '#ef856d';
         context.fillRect(Math.round(point.x) - 5, Math.round(point.y) - 12, 2, 3);
         context.fillRect(Math.round(point.x) + 4, Math.round(point.y) - 16, 2, 3);
+      }
+    }
+
+    drawAreas() {
+      const context = this.context;
+      for (const area of this.areas) {
+        const point = this.worldToScreen(area.x, area.y);
+        context.fillStyle = 'rgba(64, 57, 96, 0.2)';
+        context.strokeStyle = 'rgba(154, 167, 199, 0.65)';
+        context.beginPath();
+        context.ellipse(point.x, point.y, area.radius, area.radius * 0.6, 0, 0, TAU);
+        context.fill();
+        context.stroke();
       }
     }
 

@@ -10,6 +10,7 @@
   <script src="sprite-stack.js" defer></script>
   <script src="characters.js" defer></script>
   <script src="maps.js" defer></script>
+  <script src="character-rules.js" defer></script>
   <script src="game.js" defer></script>
 </head>
 <body>
@@ -87,11 +88,14 @@
           <div class="eyebrow"><span></span>ORIGINAL TRAINER / 00</div>
           <h1>火虫<br><em class="english-title">FIREBUG</em></h1>
           <p>等级训练场 / TRAINING PROGRAM<br>在逐步失控的波次中留下数据。死亡不是结束，只是档案的另一页。</p>
-          <div class="prototype-tag">DUAL CHARACTER PROGRAM <span>v0.3</span></div>
+          <div class="prototype-tag">FULL ROSTER PROGRAM <span>v0.4</span></div>
         </div>
         <div class="operator-card">
-          <div class="card-index">训练者档案 <span>01 / 02</span></div>
-          <div class="character-tabs"><button class="active" data-character="firebug">火虫 <small>FIRE</small></button><button data-character="waterbug">水虫 <small>DARK</small></button></div>
+          <div class="card-index">训练者档案 <span>01 / 10</span></div>
+          <div class="character-tabs">
+            <button class="active" data-character="firebug">火虫</button><button data-character="waterbug">水虫</button><button data-character="chinanyou">迟难佑</button><button data-character="luoluo">落落</button><button data-character="kuiwu">魁梧</button>
+            <button data-character="nannan">楠楠</button><button data-character="baiyue">白月</button><button data-character="aoyin">拗音</button><button data-character="shili">诗礼</button><button data-character="shumo">书墨</button>
+          </div>
           <div class="map-tabs"><button class="active" data-map="standard">标准训练场</button><button data-map="rain">雨夜观测站</button></div>
           <p id="map-description" class="map-description">标准封闭训练空间。无环境干扰，专注于角色构筑与怪物波次。</p>
           <div class="operator-heading"><div><small id="operator-title">原初训练者</small><h2 id="operator-name">火虫</h2><p id="operator-real">许烛 · 全属性</p></div><div id="operator-element" class="all-element">ALL</div></div>

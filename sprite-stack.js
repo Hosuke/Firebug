@@ -120,6 +120,184 @@
     return null;
   }
 
+  const CHARACTER_STYLES = {
+    chinanyou: {
+      hair: '#a83d32', hairLight: '#df6845', eyeLeft: '#f2c14e', eyeRight: '#a7adb2',
+      coat: '#39434c', coatLight: '#4c5861', trim: '#b8a58c', pants: '#29333d',
+      bandage: true, prop: 'tablet'
+    },
+    luoluo: {
+      hair: '#38272a', hairLight: '#624047', eyeLeft: '#d8505d', eyeRight: '#d8505d',
+      coat: '#31323e', coatLight: '#454554', trim: '#b9c5cd', pants: '#242631',
+      threads: true
+    },
+    kuiwu: {
+      hair: '#182d4a', hairLight: '#294b6b', eyeLeft: '#624778', eyeRight: '#624778',
+      coat: '#283c3b', coatLight: '#36504a', trim: '#73906a', pants: '#202f32',
+      wide: true, vines: true
+    },
+    nannan: {
+      hair: '#c7cdd1', hairLight: '#f0f2ef', eyeLeft: '#ed9b45', eyeRight: '#66c68a',
+      coat: '#34434e', coatLight: '#465c68', trim: '#7bc6cf', pants: '#273640',
+      longHair: true, dataBlocks: [
+        [-9, 0, 15, '#76dce7'], [9, 1, 12, '#82d6a0'], [7, -3, 18, '#e7a65c']
+      ]
+    },
+    baiyue: {
+      hair: '#b8d8b7', hairLight: '#e0edd2', eyeLeft: '#efb84e', eyeRight: '#efb84e',
+      coat: '#e1ded0', coatLight: '#f2eddf', trim: '#d6ae4c', pants: '#7b8c7c',
+      longHair: true, halo: true, wings: 'angel'
+    },
+    aoyin: {
+      hair: '#171a22', hairLight: '#303541', eyeLeft: '#d94b55', eyeRight: '#d94b55',
+      coat: '#333340', coatLight: '#474754', trim: '#8f786b', pants: '#242630',
+      sideLocks: true, prop: 'book', pen: true
+    },
+    shili: {
+      hair: '#1c1c27', hairLight: '#373442', eyeLeft: '#e6bb4e', eyeRight: '#e6bb4e',
+      coat: '#3d4652', coatLight: '#515d6a', trim: '#8ccddd', pants: '#2b3440',
+      streak: '#8256a0', brush: true
+    },
+    shumo: {
+      hair: '#d88a35', hairLight: '#f2b84f', eyeLeft: '#65b87a', eyeRight: '#65b87a',
+      coat: '#493445', coatLight: '#614354', trim: '#c77b4b', pants: '#332b3a',
+      longHair: true, horns: true, wings: 'imp', tail: true
+    }
+  };
+
+  function characterHair(style, x, y, z) {
+    if (style.streak && (x === -2 || (x === -1 && y < 0))) return style.streak;
+    return (x + y + z) % 5 === 0 ? style.hairLight : style.hair;
+  }
+
+  function characterWings(style, x, y, z) {
+    if (!style.wings) return null;
+    const angel = style.wings === 'angel';
+    const centerZ = angel ? 13 : 12;
+    const height = angel ? 3 : 2;
+    const span = angel ? 12 : 9;
+    const dz = Math.abs(z - centerZ);
+    const ax = Math.abs(x);
+    if (dz > height || ax < 5 || ax > span - dz || y < -4 || y > 1) return null;
+    if (y === -4 && ax > 9) return null;
+    const edge = angel ? '#c9a94f' : '#2a2033';
+    const fill = angel ? '#eee9d7' : '#65455f';
+    if (ax === span - dz || y === -4 || (ax + y + z) % 4 === 0) return edge;
+    return fill;
+  }
+
+  function characterBackVoxel(style, x, y, z) {
+    const wings = characterWings(style, x, y, z);
+    if (wings) return wings;
+
+    if (style.longHair && z >= 8 && z <= 19 && y <= 1 && ellipse(x, y + 0.5, z < 11 ? 4 : 5.5, 4)) {
+      if (z <= 9 && (x + y) % 3 === 0) return null;
+      return characterHair(style, x, y, z);
+    }
+    if (style.sideLocks && z >= 12 && z <= 18 && Math.abs(x) >= 4 && Math.abs(x) <= 5 && y >= 0 && y <= 3) {
+      return characterHair(style, x, y, z);
+    }
+    if (style.tail && z >= 5 && z <= 8 && x >= 3 && x <= 11) {
+      const tailY = -4 - Math.floor((x - 3) / 3) + (z < 7 ? 1 : 0);
+      if (y === tailY || (x >= 10 && y === tailY - 1)) return x >= 10 ? '#9b5b69' : '#593044';
+    }
+    return null;
+  }
+
+  function characterDetailVoxel(style, x, y, z, frame) {
+    if (style.bandage && z === 17 && y >= 3 && x >= -4 && x <= 0) {
+      return x === -2 ? '#a9a49b' : '#e3ded1';
+    }
+    if (style.threads && z >= 7 && z <= 14) {
+      const offset = (z + frame) % 3;
+      if (y === 3 && (x === -8 + offset || x === 8 - offset)) return '#e4edf0';
+      if ((z === 10 || z === 12) && y >= 3 && x >= -4 && x <= 4 && (x + z) % 3 === 0) return '#cbd7dd';
+    }
+    if (style.vines && z >= 8 && z <= 15 && y >= 3 && y <= 4) {
+      const vineX = Math.round(Math.sin(z * 0.9) * 4);
+      if (x === vineX) return '#557d4b';
+      if ((z === 10 || z === 13) && Math.abs(x - vineX) === 1) return '#83a85f';
+    }
+    if (style.dataBlocks) {
+      for (const block of style.dataBlocks) {
+        if (Math.abs(x - block[0]) <= 1 && Math.abs(y - block[1]) <= 1 && Math.abs(z - block[2]) <= 1) {
+          return x === block[0] - 1 || z === block[2] + 1 ? '#e6f5ed' : block[3];
+        }
+      }
+    }
+    if (style.halo && z === 22 && ellipse(x, y, 6, 6) && !ellipse(x, y, 4, 4)) {
+      return y > 0 || (x + y) % 4 === 0 ? '#f4d66a' : '#b88c35';
+    }
+    if (style.horns) {
+      if (z === 21 && Math.abs(x) >= 3 && Math.abs(x) <= 5 && y >= -2 && y <= 0) return '#633443';
+      if (z === 22 && Math.abs(x) >= 4 && Math.abs(x) <= 5 && y >= -2 && y <= -1) return '#d5b08a';
+    }
+    if (style.prop && z >= 9 && z <= 13 && x >= -11 && x <= -7 && y >= 2 && y <= 5) {
+      const edge = x === -11 || x === -7 || z === 9 || z === 13 || y === 5;
+      if (style.prop === 'tablet') {
+        if (edge) return '#171e27';
+        return z === 11 && x === -9 ? '#b9d9d8' : '#597680';
+      }
+      if (edge) return '#67434a';
+      return x === -9 ? '#b9a98d' : '#e5dcc4';
+    }
+    if (style.pen && z >= 10 && z <= 15 && y === 3 && x === 8 + Math.floor((z - 10) / 3)) {
+      return z === 10 ? '#d8c9aa' : '#252733';
+    }
+    if (style.brush && z >= 9 && z <= 17 && y === 3 && x === 8 + Math.floor((z - 9) / 4)) {
+      if (z >= 16) return '#b99ad4';
+      if (z === 15) return '#e4f0ee';
+      return '#82c9df';
+    }
+    return null;
+  }
+
+  function characterVoxel(style, x, y, z, frame) {
+    const step = [0, 1, 0, -1][frame];
+    const leftLeg = y >= -2 + step && y <= 2 + step && Math.abs(x + 3) <= 2;
+    const rightLeg = y >= -2 - step && y <= 2 - step && Math.abs(x - 3) <= 2;
+    if (z <= 2 && (leftLeg || rightLeg)) {
+      if (z === 0 || Math.abs(x + 3) === 2 || Math.abs(x - 3) === 2) return '#111820';
+      return style.pants;
+    }
+    if (z >= 3 && z <= 7 && (leftLeg || rightLeg)) {
+      if (x === -3 || x === 3) return style.coatLight;
+      return z === 7 ? style.trim : style.pants;
+    }
+
+    const back = characterBackVoxel(style, x, y, z);
+    if (back) return back;
+    const detail = characterDetailVoxel(style, x, y, z, frame);
+    if (detail) return detail;
+
+    const armSwing = x < 0 ? -step : step;
+    const innerArm = style.wide ? 7 : 6;
+    const outerArm = style.wide ? 9 : 8;
+    if (z >= 9 && z <= 12 && Math.abs(x) >= innerArm && Math.abs(x) <= outerArm && y >= -2 + armSwing && y <= 3 + armSwing) {
+      if (z === 9 && y >= 2 + armSwing) return '#d0a68f';
+      return Math.abs(x) === outerArm ? '#141a22' : style.coat;
+    }
+
+    const bodyWidth = style.wide ? 8 : 7;
+    if (z >= 8 && z <= 13 && ellipse(x, y, z > 11 ? bodyWidth - 1 : bodyWidth, 4)) {
+      if (!ellipse(x, y, bodyWidth - 1.2, 3.1)) return '#111820';
+      if (z === 9) return style.trim;
+      if (x === 0 && y >= 0) return style.trim;
+      return z % 2 === 0 ? style.coat : style.coatLight;
+    }
+
+    if (z >= 14 && z <= 18 && ellipse(x, y, 5, 4)) {
+      if (z === 16 && y >= 3 && (x === -2 || x === 2)) return x === -2 ? style.eyeLeft : style.eyeRight;
+      if (y <= -1 || Math.abs(x) >= 4 || z === 18) return characterHair(style, x, y, z);
+      return z === 14 ? '#b88f7e' : '#d5ae96';
+    }
+    if (z >= 19 && z <= 20 && ellipse(x, y + 0.5, z === 19 ? 4.5 : 3, z === 19 ? 3.7 : 2.5)) {
+      return characterHair(style, x, y, z);
+    }
+
+    return null;
+  }
+
   function eliteVoxel(x, y, z, frame) {
     const sway = frame === 0 ? 0 : 1;
     if (z <= 4) {
@@ -191,6 +369,14 @@
     return new StackedSprite(buildStack(4, 21, waterVoxel));
   }
 
+  function createCharacter(id) {
+    if (!Object.prototype.hasOwnProperty.call(CHARACTER_STYLES, id)) {
+      throw new Error(`Unknown character id: ${String(id)}`);
+    }
+    const style = CHARACTER_STYLES[id];
+    return new StackedSprite(buildStack(4, 23, (x, y, z, frame) => characterVoxel(style, x, y, z, frame)));
+  }
+
   function createElite() {
     return new StackedSprite(buildStack(2, 19, eliteVoxel), 64);
   }
@@ -223,5 +409,5 @@
     return frames;
   }
 
-  window.StackFactory = { createFire, createWater, createElite, createCrawler };
+  window.StackFactory = { createFire, createWater, createElite, createCrawler, createCharacter };
 })();

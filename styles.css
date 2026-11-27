@@ -355,9 +355,9 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
   .skill { flex: 0 0 62px; }
 }
 
-.character-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 15px; }
-.character-tabs button { padding: 8px 10px; border: 1px solid #344b53; background: #0c161c; color: #758b92; text-align: left; }
-.character-tabs button small { float: right; font: 8px ui-monospace, monospace; }
+.character-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-top: 15px; }
+.character-tabs button { padding: 7px 3px; border: 1px solid #344b53; background: #0c161c; color: #758b92; text-align: center; font-size: 10px; white-space: nowrap; }
+.character-tabs button small { display: none; }
 .character-tabs button.active { border-color: var(--acid); background: rgba(201, 255, 82, .07); color: var(--acid); }
 .character-tabs button[data-character="waterbug"].active { border-color: var(--pink); background: rgba(255, 94, 186, .07); color: var(--pink); }
 .operator-description { margin: 12px 0 0; color: #81969d; font-size: 10px; line-height: 1.7; }
