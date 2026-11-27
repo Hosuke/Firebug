@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="sprite-stack.js" defer></script>
   <script src="characters.js" defer></script>
+  <script src="maps.js" defer></script>
   <script src="game.js" defer></script>
 </head>
 <body>
@@ -21,7 +22,7 @@
       <header class="topbar">
         <div class="facility-mark">
           <span class="status-dot"></span>
-          <div><strong>等级训练场</strong><small>NZR / SIMULATION 01</small></div>
+          <div><strong id="facility-name">标准训练场</strong><small>NZR / SIMULATION 01</small></div>
         </div>
         <div class="wave-readout">
           <small id="wave-label">当前波次</small>
@@ -86,11 +87,13 @@
           <div class="eyebrow"><span></span>ORIGINAL TRAINER / 00</div>
           <h1>火虫<br><em class="english-title">FIREBUG</em></h1>
           <p>等级训练场 / TRAINING PROGRAM<br>在逐步失控的波次中留下数据。死亡不是结束，只是档案的另一页。</p>
-          <div class="prototype-tag">DUAL CHARACTER PROGRAM <span>v0.2</span></div>
+          <div class="prototype-tag">DUAL CHARACTER PROGRAM <span>v0.3</span></div>
         </div>
         <div class="operator-card">
           <div class="card-index">训练者档案 <span>01 / 02</span></div>
           <div class="character-tabs"><button class="active" data-character="firebug">火虫 <small>FIRE</small></button><button data-character="waterbug">水虫 <small>DARK</small></button></div>
+          <div class="map-tabs"><button class="active" data-map="standard">标准训练场</button><button data-map="rain">雨夜观测站</button></div>
+          <p id="map-description" class="map-description">标准封闭训练空间。无环境干扰，专注于角色构筑与怪物波次。</p>
           <div class="operator-heading"><div><small id="operator-title">原初训练者</small><h2 id="operator-name">火虫</h2><p id="operator-real">许烛 · 全属性</p></div><div id="operator-element" class="all-element">ALL</div></div>
           <div class="operator-stats"><div><span>生命</span><strong id="operator-hp">150</strong></div><div><span>普攻</span><strong id="operator-attack">12</strong></div><div><span>波次</span><strong>06</strong></div></div>
           <p id="operator-description" class="operator-description">攻守均衡。全属性普攻自动判定弱点，以六属轮射与范围火焰压制怪群。</p>

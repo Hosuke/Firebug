@@ -85,6 +85,8 @@
       this.meta = this.loadMeta();
       const savedCharacter = localStorage.getItem('firebug-selected-character');
       this.selectedCharacter = FIREBUG_CHARACTERS[savedCharacter] ? savedCharacter : 'firebug';
+      const savedMap = localStorage.getItem('firebug-selected-map');
+      this.selectedMap = FIREBUG_MAPS[savedMap] ? savedMap : 'standard';
       this.toastTimer = null;
       this.bannerTimer = null;
       this.resetRun();
@@ -92,6 +94,7 @@
       this.lockMobileViewport();
       this.updateArchive();
       this.updateCharacterSelect();
+      this.updateMapSelect();
       this.setMode('start');
       requestAnimationFrame((time) => this.loop(time));
     }
@@ -124,6 +127,22 @@
     }
 
     character() { return FIREBUG_CHARACTERS[this.selectedCharacter]; }
+    map() { return FIREBUG_MAPS[this.selectedMap]; }
+
+    selectMap(id) {
+      if (this.mode !== 'start' || !FIREBUG_MAPS[id]) return;
+      this.selectedMap = id;
+      localStorage.setItem('firebug-selected-map', id);
+      this.resetRun();
+      this.updateMapSelect();
+    }
+
+    updateMapSelect() {
+      const map = this.map();
+      document.querySelectorAll('[data-map]').forEach((button) => button.classList.toggle('active', button.dataset.map === map.id));
+      $('map-description').textContent = map.description;
+      $('facility-name').textContent = map.name;
+    }
 
     playerSprite() {
       if (this.selectedCharacter === 'waterbug') {
@@ -183,6 +202,9 @@
       this.damageTexts = [];
       this.rings = [];
       this.pendingSpawns = [];
+      this.strikes = [];
+      this.weatherTimer = 8;
+      this.weatherFlash = 0;
       this.wave = 1;
       this.waveTimer = 0;
       this.spawnTimer = 0.4;
@@ -236,6 +258,7 @@
       this.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
       $('start-button').addEventListener('click', () => this.start());
       document.querySelectorAll('[data-character]').forEach((button) => button.addEventListener('click', () => this.selectCharacter(button.dataset.character)));
+      document.querySelectorAll('[data-map]').forEach((button) => button.addEventListener('click', () => this.selectMap(button.dataset.map)));
       $('pause-button').addEventListener('click', () => this.pause());
       $('resume-button').addEventListener('click', () => this.resume());
       $('quit-button').addEventListener('click', () => this.finishRun(false, true));
@@ -381,6 +404,7 @@
       this.updateProjectiles(dt);
       this.updateGems(dt);
       this.updateEffects(dt);
+      this.updateWeather(dt);
 
       this.camera.x += (this.player.x - this.camera.x) * Math.min(1, dt * 7);
       this.camera.y += (this.player.y - this.camera.y) * Math.min(1, dt * 7);
@@ -973,6 +997,45 @@
       return result;
     }
 
+    updateWeather(dt) {
+      this.weatherFlash = Math.max(0, this.weatherFlash - dt * 1.8);
+      if (this.map().weather !== 'storm') return;
+      this.weatherTimer -= dt;
+      if (this.weatherTimer <= 0) {
+        this.weatherTimer = 14;
+        for (let i = 0; i < 3; i += 1) {
+          this.strikes.push({
+            x: clamp(this.player.x + random(-155, 155), -ARENA + 40, ARENA - 40),
+            y: clamp(this.player.y + random(-105, 105), -ARENA + 40, ARENA - 40),
+            radius: 34, warning: 1.25, life: 0.28, struck: false
+          });
+        }
+      }
+      for (const strike of this.strikes) {
+        if (!strike.struck) {
+          strike.warning -= dt;
+          if (strike.warning > 0) continue;
+          strike.struck = true;
+          this.weatherFlash = 0.65;
+          this.shake = Math.max(this.shake, 3);
+          if (distance(strike, this.player) <= strike.radius + this.player.radius) this.hurtPlayer(12, 1);
+          for (const enemy of this.enemies) {
+            if (enemy.dead || distance(strike, enemy) > strike.radius + enemy.radius) continue;
+            enemy.hp -= 35;
+            enemy.hitFlash = 1;
+            this.damageTexts.push({ x: enemy.x, y: enemy.y - 15, value: 35, life: 0.65, color: '#f0d88a' });
+            if (enemy.hp <= 0) this.killEnemy(enemy);
+          }
+          for (let i = 0; i < 18; i += 1) {
+            this.particles.push({ x: strike.x + random(-8, 8), y: strike.y + random(-8, 8), vx: random(-70, 70), vy: random(-100, 20), life: random(0.2, 0.45), maxLife: 0.45, color: i % 2 ? '#f0d88a' : '#d9f7ff', size: random(1, 2.5) });
+          }
+        } else {
+          strike.life -= dt;
+        }
+      }
+      this.strikes = this.strikes.filter((strike) => !strike.struck || strike.life > 0);
+    }
+
     updateEffects(dt) {
       for (const particle of this.particles) {
         particle.x += particle.vx * dt;
@@ -1110,6 +1173,7 @@
       this.drawFloor();
       this.drawGems();
       this.drawRings();
+      this.drawStrikes();
 
       const drawables = this.enemies.map((enemy) => ({ y: enemy.y, type: 'enemy', value: enemy }));
       drawables.push({ y: this.player.y, type: 'player', value: this.player });
@@ -1123,6 +1187,10 @@
       this.drawDamageTexts();
       context.restore();
 
+      if (this.weatherFlash > 0) {
+        context.fillStyle = `rgba(210, 235, 255, ${this.weatherFlash * 0.18})`;
+        context.fillRect(0, 0, WIDTH, HEIGHT);
+      }
       if (this.player.character === 'waterbug') {
         const night = context.createRadialGradient(WIDTH / 2, HEIGHT / 2, 90, WIDTH / 2, HEIGHT / 2, 330);
         night.addColorStop(0, 'rgba(12, 4, 24, 0)');
@@ -1208,6 +1276,17 @@
       context.textAlign = 'center';
       context.fillText('00', center.x, center.y + 11);
       context.textAlign = 'start';
+      if (this.map().weather === 'storm') {
+        context.strokeStyle = 'rgba(132, 190, 210, 0.11)';
+        context.beginPath();
+        for (let i = 0; i < 72; i += 1) {
+          const x = (i * 89 + this.demoTime * 115) % (WIDTH + 80) - 40;
+          const y = (i * 53 + this.demoTime * 210) % (HEIGHT + 40) - 20;
+          context.moveTo(x, y);
+          context.lineTo(x - 4, y + 11);
+        }
+        context.stroke();
+      }
       const light = context.createRadialGradient(WIDTH / 2, HEIGHT / 2, 30, WIDTH / 2, HEIGHT / 2, 260);
       light.addColorStop(0, 'rgba(71, 123, 132, 0.055)');
       light.addColorStop(1, 'rgba(0, 0, 0, 0.16)');
@@ -1289,6 +1368,40 @@
         context.fillStyle = '#ef856d';
         context.fillRect(Math.round(point.x) - 5, Math.round(point.y) - 12, 2, 3);
         context.fillRect(Math.round(point.x) + 4, Math.round(point.y) - 16, 2, 3);
+      }
+    }
+
+    drawStrikes() {
+      if (this.map().weather !== 'storm') return;
+      const context = this.context;
+      for (const strike of this.strikes) {
+        const point = this.worldToScreen(strike.x, strike.y);
+        context.save();
+        if (!strike.struck) {
+          const pulse = 0.45 + Math.sin(this.demoTime * 20) * 0.2;
+          context.fillStyle = `rgba(240, 216, 138, ${pulse * 0.12})`;
+          context.strokeStyle = `rgba(240, 216, 138, ${pulse + 0.25})`;
+          context.lineWidth = 1.5;
+          context.beginPath();
+          context.ellipse(point.x, point.y, strike.radius, strike.radius * 0.6, 0, 0, TAU);
+          context.fill();
+          context.stroke();
+          context.beginPath();
+          context.ellipse(point.x, point.y, 5, 3, 0, 0, TAU);
+          context.stroke();
+        } else {
+          context.strokeStyle = '#f4e7a9';
+          context.shadowColor = '#d9f7ff';
+          context.shadowBlur = 14;
+          context.lineWidth = 3;
+          context.beginPath();
+          context.moveTo(point.x - 8, point.y - 145);
+          context.lineTo(point.x + 5, point.y - 92);
+          context.lineTo(point.x - 4, point.y - 47);
+          context.lineTo(point.x, point.y);
+          context.stroke();
+        }
+        context.restore();
       }
     }
 
