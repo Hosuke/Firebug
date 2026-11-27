@@ -8,6 +8,7 @@
   <title>火虫 Firebug · 等级训练场</title>
   <link rel="stylesheet" href="styles.css">
   <script src="sprite-stack.js" defer></script>
+  <script src="characters.js" defer></script>
   <script src="game.js" defer></script>
 </head>
 <body>
@@ -53,8 +54,8 @@
 
       <footer class="bottom-hud">
         <div class="identity-block">
-          <div class="mini-portrait"><span></span></div>
-          <div><strong>火虫 <em>许烛</em></strong><small>原初训练者 · 全属性</small></div>
+          <div id="mini-portrait" class="mini-portrait"><span></span></div>
+          <div><strong><span id="hud-character-name">火虫</span> <em id="hud-character-real">许烛</em></strong><small id="hud-character-title">原初训练者 · 全属性</small></div>
         </div>
         <div class="vitals">
           <div class="health-line"><span>生命</span><div class="health-track"><i id="health-fill"></i></div><strong id="health-value">150 / 150</strong></div>
@@ -62,12 +63,12 @@
         </div>
         <div class="skills">
           <button class="skill ready" id="skill-q" data-skill="dual" aria-label="释放双枪">
-            <span class="key">Q</span><i class="skill-icon dual-icon"></i><strong>双枪</strong><small class="cooldown"></small><b class="cooldown-mask"></b>
+            <span class="key">Q</span><i class="skill-icon dual-icon"></i><strong id="dual-name">双枪</strong><small class="cooldown"></small><b class="cooldown-mask"></b>
           </button>
           <button class="skill ready" id="skill-e" data-skill="flame" aria-label="释放焰爆">
-            <span class="key">E</span><i class="skill-icon flame-icon"></i><strong>焰爆</strong><small class="cooldown"></small><b class="cooldown-mask"></b>
+            <span class="key">E</span><i class="skill-icon flame-icon"></i><strong id="flame-name">焰爆</strong><small class="cooldown"></small><b class="cooldown-mask"></b>
           </button>
-          <div class="auto-skill"><span>自动</span><i></i><div><strong>刺入</strong><small id="pierce-cooldown">雷 · 2.6s</small></div></div>
+          <div class="auto-skill"><span>自动</span><i></i><div><strong id="auto-skill-name">刺入</strong><small id="pierce-cooldown">雷 · 2.6s</small></div></div>
         </div>
       </footer>
       <div id="touch-controls" aria-label="触屏操作">
@@ -85,13 +86,15 @@
           <div class="eyebrow"><span></span>ORIGINAL TRAINER / 00</div>
           <h1>火虫<br><em class="english-title">FIREBUG</em></h1>
           <p>等级训练场 / TRAINING PROGRAM<br>在逐步失控的波次中留下数据。死亡不是结束，只是档案的另一页。</p>
-          <div class="prototype-tag">2.5D VISUAL PROTOTYPE <span>v0.1</span></div>
+          <div class="prototype-tag">DUAL CHARACTER PROGRAM <span>v0.2</span></div>
         </div>
         <div class="operator-card">
-          <div class="card-index">训练者档案 <span>00 / 10</span></div>
-          <div class="operator-heading"><div><small>原初训练者</small><h2>火虫</h2><p>许烛 · 全属性</p></div><div class="all-element">ALL</div></div>
-          <div class="operator-stats"><div><span>生命</span><strong>150</strong></div><div><span>普攻</span><strong>12</strong></div><div><span>波次</span><strong>06</strong></div></div>
-          <div class="operator-skill"><span>被动</span><div><strong>掌握之中</strong><p>每局一次，濒死时回复半数生命，并获得 600% 全能增伤 20 秒。</p></div></div>
+          <div class="card-index">训练者档案 <span>01 / 02</span></div>
+          <div class="character-tabs"><button class="active" data-character="firebug">火虫 <small>FIRE</small></button><button data-character="waterbug">水虫 <small>DARK</small></button></div>
+          <div class="operator-heading"><div><small id="operator-title">原初训练者</small><h2 id="operator-name">火虫</h2><p id="operator-real">许烛 · 全属性</p></div><div id="operator-element" class="all-element">ALL</div></div>
+          <div class="operator-stats"><div><span>生命</span><strong id="operator-hp">150</strong></div><div><span>普攻</span><strong id="operator-attack">12</strong></div><div><span>波次</span><strong>06</strong></div></div>
+          <p id="operator-description" class="operator-description">攻守均衡。全属性普攻自动判定弱点，以六属轮射与范围火焰压制怪群。</p>
+          <div class="operator-skill"><span>被动</span><div><strong id="operator-passive">掌握之中</strong><p id="operator-passive-description">每局一次，濒死时回复半数生命，并获得 600% 全能增伤 20 秒。</p></div></div>
           <button id="start-button" class="primary-button"><span>开始训练</span><small>ENTER</small></button>
           <div class="secondary-actions"><button id="archive-button">档案室 <span id="archive-count">0 / 300</span></button><a id="coop-link" href="coop.html">双人联机</a><button id="sound-button">声音：开</button></div>
         </div>
