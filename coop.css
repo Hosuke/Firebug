@@ -1,0 +1,49 @@
+.coop-card { min-height: 420px; }
+.coop-heading { padding: 24px 0 18px; }
+.coop-heading small { color: var(--acid); font: 9px ui-monospace, monospace; letter-spacing: 2px; }
+.coop-heading h2 { margin: 6px 0; font-size: 28px; font-weight: 400; letter-spacing: 3px; }
+.coop-heading p, .copy-hint { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.7; }
+.field-label { display: block; margin: 12px 0 7px; color: #879ba2; font-size: 10px; }
+.text-field { width: 100%; height: 42px; padding: 0 12px; border: 1px solid #354e56; outline: 0; background: #091117; color: var(--text); font: 12px ui-monospace, "PingFang SC", sans-serif; letter-spacing: 1px; user-select: text; }
+.text-field:focus { border-color: var(--acid); box-shadow: 0 0 15px rgba(201, 255, 82, .08); }
+#connection-setup > .primary-button { margin-top: 14px; }
+.join-divider { display: flex; align-items: center; gap: 10px; margin: 17px 0 12px; color: #60757d; font-size: 9px; }
+.join-divider::before, .join-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.join-row { display: grid; grid-template-columns: 1fr 82px; gap: 8px; }
+.join-row input { text-transform: uppercase; letter-spacing: 4px; }
+.join-row button { border: 1px solid #617b83; background: #17262d; color: var(--cyan-bright); }
+.join-row button:hover { border-color: var(--acid); color: var(--acid); }
+.connection-message { min-height: 16px; margin: 12px 0 0; color: #5e747c; font-size: 9px; }
+.connection-message.error { color: var(--red); }
+.back-link { display: block; margin-top: 17px; color: #657b82; font-size: 10px; text-align: center; text-decoration: none; }
+.back-link:hover { color: var(--acid); }
+.room-code { display: block; width: 100%; margin: 26px 0 10px; padding: 12px; border: 1px solid rgba(201, 255, 82, .35); background: rgba(201, 255, 82, .04); color: var(--acid); font: 38px ui-monospace, monospace; letter-spacing: 12px; text-align: center; text-shadow: 0 0 18px rgba(201, 255, 82, .25); }
+.copy-hint { text-align: center; }
+.lobby-players { margin: 22px 0; }
+.lobby-player { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.lobby-player > span { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #4b626a; color: var(--cyan); font: 11px ui-monospace, monospace; }
+.lobby-player.water > span { color: var(--pink); }
+.lobby-player strong { display: block; font-size: 12px; font-weight: 400; }
+.lobby-player small { display: block; margin-top: 3px; color: #6f858d; font-size: 9px; }
+.lobby-player b { margin-left: auto; color: var(--acid); font: 8px ui-monospace, monospace; }
+.lobby-player.empty { opacity: .4; }
+.lobby-leave { display: block; margin: 15px auto 0; }
+.player-panels { position: absolute; top: 77px; left: 22px; width: 185px; }
+.coop-player-panel { margin-bottom: 8px; padding: 9px 10px; border-left: 2px solid var(--cyan); background: linear-gradient(90deg, rgba(6, 14, 19, .82), transparent); }
+.coop-player-panel.water { border-color: var(--pink); }
+.coop-player-panel.downed { border-color: var(--red); }
+.coop-player-panel > div { display: flex; justify-content: space-between; align-items: center; }
+.coop-player-panel strong { font-size: 10px; font-weight: 400; }
+.coop-player-panel small { color: #789098; font: 8px ui-monospace, monospace; }
+.coop-player-panel .player-health { height: 3px; margin-top: 7px; background: #26373d; }
+.coop-player-panel .player-health span { display: block; height: 100%; background: var(--cyan); }
+.coop-player-panel.water .player-health span { background: var(--pink); }
+.coop-player-panel p { margin: 5px 0 0; color: var(--red); font-size: 8px; }
+.rescue-prompt { position: absolute; left: 50%; bottom: 112px; width: 280px; padding: 12px 16px; transform: translateX(-50%); border: 1px solid rgba(201, 255, 82, .35); background: rgba(6, 14, 18, .9); text-align: center; }
+.rescue-prompt small { color: var(--acid); font: 8px ui-monospace, monospace; letter-spacing: 2px; }
+.rescue-prompt strong { display: block; margin: 5px; font-size: 11px; font-weight: 400; }
+.rescue-prompt > div { height: 3px; background: #2d4147; }
+.rescue-prompt > div span { display: block; width: 0; height: 100%; background: var(--acid); }
+.coop-bottom { grid-template-columns: 190px minmax(220px, 1fr) auto; }
+#network-readout { color: #6d8a91; }
+@media (max-width: 850px), (max-height: 650px) { .coop-card { min-height: 0; } .coop-heading { padding: 12px 0; } .room-code { margin-top: 14px; font-size: 28px; } }

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#080d12">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23080d12'/%3E%3Cpath d='M7 7h18v5H12v4h10v5H12v4H7z' fill='%23c9ff52'/%3E%3C/svg%3E">
+  <title>火虫 Firebug · 等级训练场</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="sprite-stack.js" defer></script>
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <main id="app">
+    <canvas id="game" width="640" height="360" aria-label="等级训练场游戏画面"></canvas>
+    <div class="scanlines" aria-hidden="true"></div>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <section id="hud" class="hud hidden" aria-label="战斗信息">
+      <header class="topbar">
+        <div class="facility-mark">
+          <span class="status-dot"></span>
+          <div><strong>等级训练场</strong><small>NZR / SIMULATION 01</small></div>
+        </div>
+        <div class="wave-readout">
+          <small id="wave-label">当前波次</small>
+          <strong><span id="wave-value">01</span><i>/</i><span>06</span></strong>
+          <div class="wave-track"><span id="wave-progress"></span></div>
+        </div>
+        <div class="run-stats">
+          <div><small>击杀</small><strong id="kill-value">0</strong></div>
+          <div><small>金币</small><strong id="gold-value">0</strong></div>
+          <button id="pause-button" class="icon-button" aria-label="暂停">Ⅱ</button>
+        </div>
+      </header>
+
+      <div id="elite-hud" class="elite-hud hidden">
+        <div><span>精英反应</span><strong>畸变监视者</strong></div>
+        <div class="elite-track"><span id="elite-health"></span></div>
+      </div>
+
+      <div id="wave-banner" class="wave-banner hidden">
+        <small>TRAINING SEQUENCE</small>
+        <strong id="wave-banner-value">WAVE 01</strong>
+        <span id="wave-banner-note">训练数据记录中</span>
+      </div>
+
+      <div id="passive-banner" class="passive-banner hidden">
+        <small>被动触发 / 掌握之中</small>
+        <strong>一切都会好起来的。</strong>
+        <span><b id="overdrive-time">20.0</b>s · 全能增伤 600%</span>
+      </div>
+
+      <footer class="bottom-hud">
+        <div class="identity-block">
+          <div class="mini-portrait"><span></span></div>
+          <div><strong>火虫 <em>许烛</em></strong><small>原初训练者 · 全属性</small></div>
+        </div>
+        <div class="vitals">
+          <div class="health-line"><span>生命</span><div class="health-track"><i id="health-fill"></i></div><strong id="health-value">150 / 150</strong></div>
+          <div class="xp-line"><span>LV.<b id="level-value">1</b></span><div class="xp-track"><i id="xp-fill"></i></div><small id="xp-value">0 / 13</small></div>
+        </div>
+        <div class="skills">
+          <button class="skill ready" id="skill-q" data-skill="dual" aria-label="释放双枪">
+            <span class="key">Q</span><i class="skill-icon dual-icon"></i><strong>双枪</strong><small class="cooldown"></small><b class="cooldown-mask"></b>
+          </button>
+          <button class="skill ready" id="skill-e" data-skill="flame" aria-label="释放焰爆">
+            <span class="key">E</span><i class="skill-icon flame-icon"></i><strong>焰爆</strong><small class="cooldown"></small><b class="cooldown-mask"></b>
+          </button>
+          <div class="auto-skill"><span>自动</span><i></i><div><strong>刺入</strong><small id="pierce-cooldown">雷 · 2.6s</small></div></div>
+        </div>
+      </footer>
+      <div id="touch-controls" aria-label="触屏操作">
+        <div id="joystick" aria-label="虚拟移动摇杆"><span id="joystick-nub"></span><small>移动</small></div>
+      </div>
+      <div class="control-hint">WASD 移动 · 鼠标瞄准 · Q / E 技能 · ESC 暂停</div>
+      <div id="performance" class="performance">2D CANVAS · -- FPS</div>
+      <div class="rotate-hint">旋转为横屏，可获得更大的战斗视野</div>
+    </section>
+
+    <section id="start-screen" class="overlay start-screen">
+      <div class="start-topline"><span>纳兹瑞安维度 / 训练计划</span><span>ARCHIVE TERMINAL · ONLINE</span></div>
+      <div class="start-layout">
+        <div class="title-column">
+          <div class="eyebrow"><span></span>ORIGINAL TRAINER / 00</div>
+          <h1>火虫<br><em class="english-title">FIREBUG</em></h1>
+          <p>等级训练场 / TRAINING PROGRAM<br>在逐步失控的波次中留下数据。死亡不是结束，只是档案的另一页。</p>
+          <div class="prototype-tag">2.5D VISUAL PROTOTYPE <span>v0.1</span></div>
+        </div>
+        <div class="operator-card">
+          <div class="card-index">训练者档案 <span>00 / 10</span></div>
+          <div class="operator-heading"><div><small>原初训练者</small><h2>火虫</h2><p>许烛 · 全属性</p></div><div class="all-element">ALL</div></div>
+          <div class="operator-stats"><div><span>生命</span><strong>150</strong></div><div><span>普攻</span><strong>12</strong></div><div><span>波次</span><strong>06</strong></div></div>
+          <div class="operator-skill"><span>被动</span><div><strong>掌握之中</strong><p>每局一次，濒死时回复半数生命，并获得 600% 全能增伤 20 秒。</p></div></div>
+          <button id="start-button" class="primary-button"><span>开始训练</span><small>ENTER</small></button>
+          <div class="secondary-actions"><button id="archive-button">档案室 <span id="archive-count">0 / 300</span></button><a id="coop-link" class="hidden" href="coop.html">双人联机</a><button id="sound-button">声音：开</button></div>
+        </div>
+      </div>
+      <div class="start-footer"><span>移动 WASD / 方向键</span><span>技能 Q / E</span><span>暂停 ESC</span><span>建议桌面端 Chrome</span></div>
+    </section>
+
+    <section id="levelup-screen" class="overlay modal-overlay hidden">
+      <div class="modal-heading"><small>DATA SYNCHRONIZATION</small><h2>训练等级提升</h2><p>选择一项数据写入本次训练</p></div>
+      <div id="upgrade-cards" class="upgrade-cards"></div>
+    </section>
+
+    <section id="pause-screen" class="overlay modal-overlay hidden">
+      <div class="pause-card">
+        <small>SIMULATION SUSPENDED</small><h2>训练已暂停</h2><p>时间流逝已暂时冻结。</p>
+        <button id="resume-button" class="primary-button">继续训练 <small>ESC</small></button>
+        <button id="quit-button" class="text-button">结束本次训练</button>
+      </div>
+    </section>
+
+    <section id="death-screen" class="overlay modal-overlay hidden">
+      <div class="result-card death-card">
+        <small id="result-kicker">TRAINING TERMINATED</small><h2 id="result-title">数据采集中止</h2>
+        <p id="death-quote" class="death-quote"></p>
+        <div class="result-stats"><div><span>抵达波次</span><strong id="result-wave">01</strong></div><div><span>训练等级</span><strong id="result-level">1</strong></div><div><span>击杀</span><strong id="result-kills">0</strong></div><div><span>持有金币</span><strong id="result-gold">0</strong></div></div>
+        <button id="revive-button" class="primary-button">使用 <span id="revive-cost">120</span> 金币复活</button>
+        <p id="revive-note" class="revive-note"></p>
+        <button id="end-button" class="text-button">结束训练并归档</button>
+      </div>
+    </section>
+
+    <section id="archive-screen" class="overlay archive-screen hidden">
+      <div class="archive-panel">
+        <header><div><small>ARCHIVE ROOM</small><h2>档案室</h2></div><button id="archive-close" class="icon-button" aria-label="关闭档案室">×</button></header>
+        <div class="archive-operator"><span>00</span><div><strong>火虫 / 许烛</strong><small>个人资料将随训练次数逐条解锁</small></div><b id="archive-progress">0 / 30</b></div>
+        <div id="archive-list" class="archive-list"></div>
+        <footer>每次结束训练解锁一页。原型阶段收录前三页详细档案。</footer>
+      </div>
+    </section>
+
+    <div id="toast" class="toast hidden"></div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "firebug-coop",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "FIREBUG_ROOMS",
+        "class_name": "FirebugRoom"
+      }
+    ]
+  },
+  "exports": {
+    "FirebugRoom": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
+}
