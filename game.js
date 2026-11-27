@@ -86,6 +86,7 @@
       this.bannerTimer = null;
       this.resetRun();
       this.bindEvents();
+      this.lockMobileViewport();
       this.updateArchive();
       this.setMode('start');
       requestAnimationFrame((time) => this.loop(time));
@@ -197,6 +198,14 @@
       $('quit-button').addEventListener('click', () => this.finishRun(false, true));
       $('skill-q').addEventListener('click', () => this.castDual());
       $('skill-e').addEventListener('click', () => this.castFlame());
+      for (const [id, cast] of [['skill-q', () => this.castDual()], ['skill-e', () => this.castFlame()]]) {
+        $(id).addEventListener('pointerdown', (event) => {
+          if (event.pointerType === 'mouse') return;
+          event.preventDefault();
+          event.stopPropagation();
+          cast();
+        });
+      }
       $('revive-button').addEventListener('click', () => this.revive());
       $('end-button').addEventListener('click', () => this.returnToStart());
       $('archive-button').addEventListener('click', () => this.openArchive());
@@ -241,6 +250,28 @@
       });
       joystick.addEventListener('pointerup', release);
       joystick.addEventListener('pointercancel', release);
+    }
+
+    lockMobileViewport() {
+      const updateHeight = () => {
+        const height = window.visualViewport?.height || window.innerHeight;
+        document.documentElement.style.setProperty('--app-height', `${height}px`);
+      };
+      updateHeight();
+      window.addEventListener('resize', updateHeight);
+      window.addEventListener('orientationchange', updateHeight);
+      window.visualViewport?.addEventListener('resize', updateHeight);
+      if (!matchMedia('(pointer: coarse)').matches) return;
+      const prevent = (event) => event.preventDefault();
+      for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+        document.addEventListener(type, prevent, { passive: false });
+      }
+      document.addEventListener('dblclick', prevent, { passive: false });
+      document.addEventListener('contextmenu', prevent);
+      document.addEventListener('touchmove', (event) => {
+        if (event.target.closest('.archive-panel, .upgrade-cards, .result-card, .pause-card')) return;
+        if (this.mode !== 'start' && this.mode !== 'archive') event.preventDefault();
+      }, { passive: false });
     }
 
     setMode(mode) {
