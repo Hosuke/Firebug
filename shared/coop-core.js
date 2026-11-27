@@ -203,7 +203,7 @@ export class CoopSimulation {
         player.bleedout = 20;
         player.rescue = 0;
         this.events.push({ type: 'rescue', playerId: player.id, text: `${player.name} 已被救援` });
-        this.rings.push({ x: player.x, y: player.y, radius: 8, maxRadius: 70, life: 0.8, color: '#c9ff52' });
+        this.rings.push({ id: this.nextId++, x: player.x, y: player.y, radius: 8, maxRadius: 70, life: 0.8, color: '#c9ff52' });
       }
     } else {
       player.rescue = Math.max(0, player.rescue - dt * 1.5);
@@ -271,7 +271,7 @@ export class CoopSimulation {
         life: 1.35, piercing: 2, hit: []
       });
     }
-    this.rings.push({ x: player.x, y: player.y, radius: 8, maxRadius: 55, life: 0.35, color: water ? '#b18ad2' : '#a9e8ed' });
+    this.rings.push({ id: this.nextId++, x: player.x, y: player.y, radius: 8, maxRadius: 55, life: 0.35, color: water ? '#b18ad2' : '#a9e8ed' });
   }
 
   castFlame(player) {
@@ -285,7 +285,7 @@ export class CoopSimulation {
         if (water) player.hp = Math.min(player.maxHp, player.hp + player.attack * 0.8);
       }
     }
-    this.rings.push({ x: player.x, y: player.y, radius: 10, maxRadius: radius, life: 0.55, color: water ? '#9a78ba' : '#ef856d' });
+    this.rings.push({ id: this.nextId++, x: player.x, y: player.y, radius: 10, maxRadius: radius, life: 0.55, color: water ? '#9a78ba' : '#ef856d' });
   }
 
   updateSpawning(dt) {

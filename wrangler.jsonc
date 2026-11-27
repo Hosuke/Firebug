@@ -3,6 +3,9 @@
   "name": "firebug-coop",
   "main": "worker/index.js",
   "compatibility_date": "2026-11-01",
+  "vars": {
+    "ALLOWED_ORIGINS": "http://127.0.0.1:8000,https://hosuke.github.io"
+  },
   "durable_objects": {
     "bindings": [
       {

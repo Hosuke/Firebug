@@ -30,6 +30,7 @@ export class FirebugRoom extends DurableObject {
     this.loop = null;
     this.tick = 0;
     this.idleTimer = null;
+    this.lastSnapshot = null;
   }
 
   async fetch(request) {
@@ -103,6 +104,7 @@ export class FirebugRoom extends DurableObject {
     const players = [...this.sessions.values()].sort((a, b) => a.slot - b.slot);
     this.simulation = new CoopSimulation(players, Date.now());
     this.tick = 0;
+    this.lastSnapshot = null;
     clearTimeout(this.idleTimer);
     this.broadcast({ type: 'started' });
     this.broadcastSnapshot();
@@ -142,7 +144,11 @@ export class FirebugRoom extends DurableObject {
   }
 
   broadcastSnapshot() {
-    if (this.simulation) this.broadcast(this.simulation.snapshot());
+    if (!this.simulation) return;
+    const current = this.simulation.snapshot();
+    const full = !this.lastSnapshot || this.tick % 40 === 0;
+    this.broadcast(full ? current : diffSnapshots(this.lastSnapshot, current));
+    this.lastSnapshot = current;
   }
 
   broadcast(message) {
@@ -159,4 +165,41 @@ export class FirebugRoom extends DurableObject {
 
 function matchRoom(pathname) {
   return pathname.match(ROOM_PATH)?.[1] || '';
+}
+
+function diffSnapshots(previous, current) {
+  const previousEnemies = new Map(previous.enemies.map((enemy) => [enemy.id, enemy]));
+  const currentEnemies = new Map(current.enemies.map((enemy) => [enemy.id, enemy]));
+  const previousProjectiles = new Set(previous.projectiles.map((projectile) => projectile.id));
+  const currentProjectiles = new Set(current.projectiles.map((projectile) => projectile.id));
+  const previousRings = new Set(previous.rings.map((ring) => ring.id));
+  return {
+    type: 'delta',
+    status: current.status,
+    time: current.time,
+    wave: current.wave,
+    waveTimer: current.waveTimer,
+    level: current.level,
+    xp: current.xp,
+    nextXp: current.nextXp,
+    kills: current.kills,
+    gold: current.gold,
+    players: current.players.map((player) => ({
+      id: player.id, x: player.x, y: player.y, hp: player.hp, maxHp: player.maxHp,
+      facing: player.facing, moving: player.moving, downed: player.downed, dead: player.dead,
+      bleedout: player.bleedout, rescue: player.rescue, overdrive: player.overdrive,
+      dualCooldown: player.dualCooldown, flameCooldown: player.flameCooldown
+    })),
+    enemiesAdded: current.enemies.filter((enemy) => !previousEnemies.has(enemy.id)),
+    enemiesUpdated: current.enemies.filter((enemy) => {
+      const before = previousEnemies.get(enemy.id);
+      return before && (before.x !== enemy.x || before.y !== enemy.y || before.hp !== enemy.hp || before.facing !== enemy.facing);
+    }).map((enemy) => ({ id: enemy.id, x: enemy.x, y: enemy.y, hp: enemy.hp, facing: enemy.facing })),
+    enemiesRemoved: previous.enemies.filter((enemy) => !currentEnemies.has(enemy.id)).map((enemy) => enemy.id),
+    projectilesAdded: current.projectiles.filter((projectile) => !previousProjectiles.has(projectile.id)),
+    projectilesRemoved: previous.projectiles.filter((projectile) => !currentProjectiles.has(projectile.id)),
+    gems: current.gems.map((gem) => ({ id: gem.id, x: gem.x, y: gem.y, value: gem.value })),
+    ringsAdded: current.rings.filter((ring) => !previousRings.has(ring.id)),
+    events: current.events
+  };
 }
