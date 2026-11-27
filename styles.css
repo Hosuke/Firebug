@@ -383,3 +383,16 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 #continue-button { margin-top: 10px; }
 #app:has(#archive-screen:not(.hidden)) { touch-action: pan-y; }
 .archive-screen, .archive-panel { touch-action: pan-y; }
+
+.map-tabs { grid-template-columns: repeat(3, 1fr); }
+.resonance-status { display: block; margin-top: 3px; color: var(--acid) !important; font-size: 8px !important; }
+.run-build-summary { margin: -8px 0 12px; color: var(--acid); font-size: 10px; line-height: 1.6; }
+.ward-hud { position: absolute; top: 76px; right: 24px; width: 150px; }
+.ward-hud > div:first-child { display: flex; justify-content: space-between; color: #a6b9be; font-size: 9px; }
+.ward-hud strong { color: var(--acid); font: 10px ui-monospace, monospace; }
+.pollution-track { height: 4px; margin: 5px 0; background: #2a3a3e; }
+.pollution-track span { display: block; width: 0; height: 100%; background: var(--acid); transition: width .15s; }
+.ward-hud small { color: #5d767d; font-size: 8px; }
+.training-progress { height: 4px; margin-top: 10px; background: #293a40; }
+.training-progress span { display: block; height: 100%; background: var(--acid); }
+@media (pointer: coarse) { .ward-hud { top: 68px; right: 12px; width: 112px; } .archive-section-tabs { overflow-x: auto; } .archive-section-tabs button { flex: 0 0 auto; padding-inline: 10px; } }

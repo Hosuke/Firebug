@@ -121,14 +121,29 @@
         const saved = localStorage.getItem('firebug-prototype-v1') || localStorage.getItem('changluo-prototype-v1');
         const meta = Object.assign({ runs: 0, kills: 0, bestWave: 0, characters: {} }, JSON.parse(saved || '{}'));
         if (!meta.characters || typeof meta.characters !== 'object') meta.characters = {};
+        if (!meta.global || typeof meta.global !== 'object') meta.global = {};
         return meta;
       } catch {
-        return { runs: 0, kills: 0, bestWave: 0, characters: {} };
+        return { runs: 0, kills: 0, bestWave: 0, characters: {}, global: {} };
       }
     }
 
     saveMeta() {
       try { localStorage.setItem('firebug-prototype-v1', JSON.stringify(this.meta)); } catch { /* Storage is optional. */ }
+    }
+
+    globalStats() {
+      return Object.assign(this.meta.global, {
+        victories: this.meta.global.victories || 0,
+        mapsCompleted: this.meta.global.mapsCompleted || [],
+        upgradeChoices: this.meta.global.upgradeChoices || 0,
+        resonanceCharacters: this.meta.global.resonanceCharacters || [],
+        cleanWardClears: this.meta.global.cleanWardClears || 0,
+        eliteKills: this.meta.global.eliteKills || 0,
+        stormKills: this.meta.global.stormKills || 0,
+        bestWave: this.meta.global.bestWave || 0,
+        achievements: this.meta.global.achievements || []
+      });
     }
 
     characterStats(id) {
@@ -207,6 +222,8 @@
         hp: character.hp, maxHp: character.hp, attack: character.attack, speed: character.speed,
         level: 1, xp: 0, nextXp: 13,
         gold: 0, kills: 0, revives: 0, goldSpent: 0, healing: 0,
+        upgradeChoices: 0, roleCardCount: 0, resonance: false, baseClear: false,
+        pollutionHits: 0, stormKills: 0, eliteKills: 0,
         shootTimer: 0.2, pierceTimer: character.autoCooldown,
         attackInterval: character.interval, cooldownRate: 1, pickupRange: 55,
         multishot: 1, lifesteal: 0,
@@ -231,6 +248,7 @@
       this.strikes = [];
       this.weatherTimer = 8;
       this.weatherFlash = 0;
+      this.wardZone = { x: 0, y: 0, nextX: 170, nextY: 0, time: 0, pollution: 0, grace: 0 };
       this.wave = 1;
       this.waveTimer = 0;
       this.spawnTimer = 0.4;
@@ -240,6 +258,7 @@
       this.shake = 0;
       this.flash = 0;
       this.nextEnemyId = 1;
+      this.hudTimer = 0;
       this.updateHUD();
     }
 
@@ -441,6 +460,7 @@
       this.updateGems(dt);
       this.updateEffects(dt);
       this.updateWeather(dt);
+      this.updateWard(dt);
 
       this.camera.x += (this.player.x - this.camera.x) * Math.min(1, dt * 7);
       this.camera.y += (this.player.y - this.camera.y) * Math.min(1, dt * 7);
@@ -454,12 +474,22 @@
           this.wave += 1;
           this.waveTimer = 0;
           this.showWaveBanner();
-          if (this.wave === 2) for (let i = 0; i < 3; i += 1) this.spawnEnemy('spitter');
+          if (this.wave === 2) {
+            for (let i = 0; i < 3; i += 1) this.spawnEnemy('spitter');
+            this.spawnEnemy('strider');
+          }
+          if (this.wave === 3) this.spawnEnemy('healer');
+          if (this.wave === 4) this.spawnEnemy('membrane');
+          if (this.wave === 5) this.spawnEnemy('bomber');
           if (this.wave % 3 === 0) this.spawnEnemy('elite');
           if (this.wave === 6 || (this.wave > 6 && this.wave % 5 === 0)) this.spawnEnemy('boss');
         }
       }
-      this.updateHUD();
+      this.hudTimer -= dt;
+      if (this.hudTimer <= 0) {
+        this.hudTimer = 0.1;
+        this.updateHUD();
+      }
     }
 
     updatePlayer(dt) {
@@ -614,9 +644,18 @@
     updateSpawning(dt) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0 && this.enemies.length < 130) {
-        this.spawnEnemy(this.wave >= 2 && Math.random() < 0.24 ? 'spitter' : 'normal');
+        this.spawnEnemy(this.randomEnemyType());
         this.spawnTimer = Math.max(0.28, 1.12 - this.wave * 0.11) * random(0.75, 1.25);
       }
+    }
+
+    randomEnemyType() {
+      const roll = Math.random();
+      if (this.wave >= 5 && roll < 0.08) return 'bomber';
+      if (this.wave >= 4 && roll < 0.16) return 'membrane';
+      if (this.wave >= 3 && roll < 0.22 && this.enemies.filter((enemy) => enemy.type === 'healer' && !enemy.dead).length < 2) return 'healer';
+      if (this.wave >= 2 && roll < 0.34) return 'strider';
+      return this.wave >= 2 && Math.random() < 0.24 ? 'spitter' : 'normal';
     }
 
     spawnEnemy(type) {
@@ -627,14 +666,17 @@
       const boss = type === 'boss';
       const elite = type === 'elite' || boss;
       const spitter = type === 'spitter';
-      const hp = boss ? 950 * scale : elite ? 260 * scale : spitter ? (22 + this.wave * 4) * scale : (26 + this.wave * 5) * scale;
+      let hp = boss ? 950 * scale : elite ? 260 * scale : spitter ? (22 + this.wave * 4) * scale : (26 + this.wave * 5) * scale;
+      if (type === 'strider') hp *= 0.75;
+      if (type === 'membrane') hp *= 1.5;
+      if (type === 'bomber') hp *= 0.8;
       const enemy = {
         id: this.nextEnemyId++, type,
         x: clamp(this.player.x + Math.cos(angle) * spawnDistance, -ARENA, ARENA),
         y: clamp(this.player.y + Math.sin(angle) * spawnDistance, -ARENA, ARENA),
-        radius: boss ? 16 : elite ? 12 : 7,
+        radius: boss ? 16 : elite ? 12 : type === 'bomber' || type === 'membrane' ? 9 : 7,
         hp, maxHp: hp,
-        speed: (boss ? 24 : elite ? 27 : spitter ? 31 : random(34, 43) + this.wave * 1.2) * (!elite && this.wave === 5 ? 1.15 : 1),
+        speed: (boss ? 24 : elite ? 27 : spitter ? 31 : random(34, 43) + this.wave * 1.2) * (!elite && this.wave === 5 ? 1.15 : 1) * (type === 'strider' ? 1.4 : type === 'membrane' ? 0.7 : type === 'bomber' ? 0.85 : type === 'healer' ? 0.75 : 1),
         damage: (boss ? 22 : elite ? 18 : 7 + this.wave) * damageScale,
         attackTimer: spitter ? 1.2 : random(0, 0.5),
         shotCount: 0,
@@ -642,6 +684,8 @@
         chargeCooldown: elite ? 2.2 : 0,
         telegraph: 0, chargeTime: 0, chargeDX: 0, chargeDY: 0,
         targetX: 0, targetY: 0,
+        age: 0, shielded: false, strafeTimer: 0, strafeSign: Math.random() < 0.5 ? -1 : 1,
+        healTimer: 4, healWindup: 0, healPulse: 0, healTargets: [],
         weak: Math.floor(Math.random() * ELEMENTS.length),
         animationTime: Math.random() * 10,
         facing: 0, hitFlash: 0, burn: 0, burnTick: 0,
@@ -668,7 +712,8 @@
       for (const enemy of this.enemies) {
         if (enemy.dead) continue;
         const heavy = enemy.type === 'elite' || enemy.type === 'boss';
-        const enemySpeed = enemy.speed * (enemy.slowed > 0 ? 0.55 : 1);
+        const inWardZone = this.selectedMap === 'ward' && distance(enemy, this.wardZone) < 100;
+        const enemySpeed = enemy.speed * (enemy.slowed > 0 ? 0.55 : 1) * (inWardZone ? 0.85 : 1);
         enemy.animationTime += dt * (heavy ? 4 : 7);
         enemy.attackTimer -= dt;
         enemy.chargeCooldown -= dt;
@@ -688,6 +733,69 @@
         const dy = this.player.y - enemy.y;
         const length = Math.max(0.001, Math.hypot(dx, dy));
         enemy.facing = Math.atan2(dy, dx) - Math.PI / 2;
+        enemy.age += dt;
+        enemy.healPulse = Math.max(0, enemy.healPulse - dt);
+        if (enemy.type === 'membrane') enemy.shielded = enemy.age % 3.8 >= 2.4;
+
+        if (enemy.type === 'bomber' && enemy.telegraph > 0) {
+          enemy.telegraph -= dt;
+          if (enemy.telegraph <= 0) {
+            if (distance(enemy, this.player) <= 42 + this.player.radius) this.hurtPlayer(enemy.damage * 1.5, null, enemy);
+            this.killEnemy(enemy);
+          }
+          continue;
+        }
+        if (enemy.type === 'bomber' && length <= 52 && enemy.chargeCooldown <= 0) {
+          enemy.telegraph = 1.05;
+          enemy.chargeCooldown = 999;
+          enemy.targetX = enemy.x;
+          enemy.targetY = enemy.y;
+          continue;
+        }
+        if (enemy.type === 'healer') {
+          if (enemy.healWindup > 0) {
+            enemy.healWindup -= dt;
+            if (enemy.healWindup <= 0) {
+              for (const target of enemy.healTargets) {
+                if (target.dead || target.hp >= target.maxHp) continue;
+                target.hp = Math.min(target.maxHp, target.hp + target.maxHp * 0.06);
+              }
+              enemy.healPulse = 0.5;
+            }
+            continue;
+          }
+          enemy.healTimer -= dt;
+          if (enemy.healTimer <= 0 && length < 240) {
+            enemy.healTimer = 5;
+            enemy.healWindup = 0.9;
+            enemy.healTargets = this.enemies.filter((candidate) => candidate !== enemy && !candidate.dead && !['healer', 'elite', 'boss'].includes(candidate.type) && candidate.hp < candidate.maxHp && distance(enemy, candidate) <= 110).slice(0, 3);
+            continue;
+          }
+          if (length < 140) {
+            enemy.x -= dx / length * enemySpeed * dt;
+            enemy.y -= dy / length * enemySpeed * dt;
+          } else if (length > 190) {
+            enemy.x += dx / length * enemySpeed * dt;
+            enemy.y += dy / length * enemySpeed * dt;
+          }
+          continue;
+        }
+        if (enemy.type === 'strider') {
+          enemy.strafeTimer -= dt;
+          if (enemy.strafeTimer <= 0) { enemy.strafeTimer = 1.6; enemy.strafeSign *= -1; }
+          if (length < 190 && length > this.player.radius + enemy.radius + 1) {
+            const side = enemy.strafeSign;
+            enemy.x += (-dy / length * side) * enemySpeed * dt;
+            enemy.y += (dx / length * side) * enemySpeed * dt;
+          } else if (length > this.player.radius + enemy.radius + 1) {
+            enemy.x += dx / length * enemySpeed * dt;
+            enemy.y += dy / length * enemySpeed * dt;
+          } else if (enemy.attackTimer <= 0) {
+            enemy.attackTimer = 0.85;
+            this.hurtPlayer(enemy.damage, null, enemy);
+          }
+          continue;
+        }
 
         if (enemy.telegraph > 0) {
           enemy.telegraph -= dt;
@@ -831,7 +939,7 @@
       const overdrive = this.player.overdrive > 0 ? 7 : 1;
       const bloodlust = this.player.character === 'waterbug' ? 1 + this.player.lowDamageCap * (1 - Math.max(0, this.player.hp) / this.player.maxHp) : 1;
       this.enemyElement = enemy.weak;
-      const custom = CharacterRules.outgoing(this, element) * (enemy.analyzed > 0 ? 1.35 : 1);
+      const custom = CharacterRules.outgoing(this, element) * (enemy.analyzed > 0 ? 1.35 : 1) * (enemy.type === 'membrane' && enemy.shielded ? 0.5 : 1);
       const damage = Math.max(1, Math.round(amount * weakness * overdrive * bloodlust * custom));
       enemy.hp -= damage;
       enemy.hitFlash = 1;
@@ -848,12 +956,14 @@
       if (enemy.hp <= 0) this.killEnemy(enemy);
     }
 
-    killEnemy(enemy) {
+    killEnemy(enemy, source = 'combat') {
       if (enemy.dead) return;
       enemy.dead = true;
       this.player.kills += 1;
       const boss = enemy.type === 'boss';
       const elite = enemy.type === 'elite' || boss;
+      if (elite) this.player.eliteKills += 1;
+      if (source === 'storm') this.player.stormKills += 1;
       this.player.gold += Math.round((boss ? 200 : elite ? 45 : this.wave === 5 ? 6 : 4) * CharacterRules.goldMultiplier(this));
       CharacterRules.onKill(this, enemy);
       this.gems.push({ x: enemy.x, y: enemy.y, value: boss ? 25 : elite ? 10 : 2, radius: 3, time: 0 });
@@ -933,6 +1043,7 @@
 
     finishRun(victory, quit = false) {
       if (!['playing', 'paused'].includes(this.mode)) return;
+      if (victory) this.player.baseClear = true;
       if (!victory) this.recordRun();
       this.setMode(victory ? 'victory' : 'dead');
       this.showResult(victory, quit);
@@ -964,6 +1075,7 @@
       $('result-level').textContent = level;
       $('result-kills').textContent = this.player.kills;
       $('result-gold').textContent = this.player.gold;
+      $('run-build-summary').textContent = `升级 ${this.player.upgradeChoices} 次 · 专属卡 ${this.player.roleCardCount}/3 · ${this.player.resonance ? '共鸣已激活' : '共鸣未激活'}`;
       $('continue-button').classList.toggle('hidden', !victory);
       const cost = this.reviveCost();
       $('revive-cost').textContent = cost;
@@ -1007,9 +1119,43 @@
         stats.egg = true;
         unlockedAchievements.push(FIREBUG_ARCHIVE[id].easterEgg.name);
       }
+      const global = this.globalStats();
+      if (this.player.baseClear) {
+        global.victories += 1;
+        if (!global.mapsCompleted.includes(this.selectedMap)) global.mapsCompleted.push(this.selectedMap);
+        if (this.selectedMap === 'ward' && this.player.pollutionHits === 0) global.cleanWardClears += 1;
+      }
+      global.upgradeChoices += this.player.upgradeChoices;
+      if (this.player.resonance && !global.resonanceCharacters.includes(id)) global.resonanceCharacters.push(id);
+      global.eliteKills += this.player.eliteKills;
+      global.stormKills += this.player.stormKills;
+      global.bestWave = Math.max(global.bestWave, this.wave);
+      const unlockedTraining = [];
+      for (const achievement of FIREBUG_TRAINING_ACHIEVEMENTS) {
+        if (this.trainingAchievementProgress(achievement.id) >= achievement.target && !global.achievements.includes(achievement.id)) {
+          global.achievements.push(achievement.id);
+          unlockedTraining.push(achievement.name);
+        }
+      }
       this.saveMeta();
       this.updateArchive();
       if (unlockedAchievements.length) this.toast(`新档案解锁 · ${unlockedAchievements.join('、')}`);
+      if (unlockedTraining.length) this.toast(`通用训练成就达成 · ${unlockedTraining.join('、')}`);
+    }
+
+    trainingAchievementProgress(id) {
+      const global = this.globalStats();
+      const values = {
+        'first-clear': global.victories,
+        'three-maps': global.mapsCompleted.length,
+        'data-write': global.upgradeChoices,
+        'resonance': global.resonanceCharacters.length > 0 ? 1 : 0,
+        'all-resonance': global.resonanceCharacters.length,
+        'clean-ward': global.cleanWardClears,
+        'elite-hunter': global.eliteKills,
+        'storm-hunter': global.stormKills
+      };
+      return values[id] || 0;
     }
 
     achievementUnlocked(id, index, stats) {
@@ -1075,7 +1221,14 @@
         button.className = 'upgrade-card';
         button.innerHTML = `<span class="number">0${index + 1} / DATA CARD</span><div class="upgrade-glyph"><span>${upgrade.glyph}</span></div><h3>${upgrade.name}</h3><p>${upgrade.description}</p><small>${upgrade.tag}</small>`;
         button.addEventListener('click', () => {
+          if (this.mode !== 'levelup') return;
+          container.querySelectorAll('button').forEach((card) => { card.disabled = true; });
           upgrade.apply(this.player);
+          this.player.upgradeChoices += 1;
+          if (upgrade.role) {
+            this.player.roleCardCount += 1;
+            if (this.player.roleCardCount === 3) this.triggerResonance();
+          }
           this.setMode('playing');
           this.toast(`数据写入完成 · ${upgrade.name}`);
           this.updateHUD();
@@ -1085,16 +1238,34 @@
       this.setMode('levelup');
     }
 
+    triggerResonance() {
+      const player = this.player;
+      if (player.resonance) return;
+      player.resonance = true;
+      if (player.character === 'firebug') { player.dualCount += 4; player.burnDuration += 1; }
+      if (player.character === 'waterbug') { player.lowDamageCap = 1; player.flameRadius += 8; }
+      if (player.character === 'chinanyou') { player.analyzeDuration += 1; player.stunDuration += 0.5; }
+      if (player.character === 'luoluo') { player.damageGrowth += 0.05; player.flameRadius += 10; }
+      if (player.character === 'kuiwu') { player.stunDuration += 0.5; player.reflectChance += 0.03; }
+      if (player.character === 'nannan') { player.killGrowthRate += 0.0002; player.qCooldownRate *= 0.95; }
+      if (player.character === 'baiyue') { player.drainAmount = Math.max(0.5, player.drainAmount - 0.5); player.faithPower += 0.15; }
+      if (player.character === 'aoyin') { player.inkDuration += 1; player.rewindSeconds = Math.min(5, player.rewindSeconds + 0.5); }
+      if (player.character === 'shili') { player.weaknessDuration += 1; player.rangedDefense -= 0.03; }
+      if (player.character === 'shumo') { player.poisonDuration += 1; player.blackFireInterval -= 0.5; }
+      this.rings.push({ x: player.x, y: player.y, radius: 10, maxRadius: 120, life: 0.8, color: '#c9ff52' });
+      this.toast(`${this.character().name} · 专属共鸣已激活`);
+    }
+
     shuffledUpgrades() {
       const upgrades = [
         { name: '枪口校准', glyph: 'ATK', tag: '攻击强化', description: '普攻与技能基础伤害提高 20%。', apply: (p) => { p.attack *= 1.2; } },
-        { name: '快速装填', glyph: 'SPD', tag: '频率强化', description: '自动普攻间隔缩短 12%。', available: (p) => p.attackInterval > 0.2, apply: (p) => { p.attackInterval *= 0.88; } },
-        { name: '高能电池', glyph: 'CD', tag: '技能强化', description: '技能冷却时间缩短 10%。', available: (p) => p.cooldownRate > 0.65, apply: (p) => { p.cooldownRate *= 0.9; } },
-        { name: '轻装上阵', glyph: 'MOV', tag: '机动强化', description: '移动速度提高 12%。', available: (p) => p.speed < 170, apply: (p) => { p.speed *= 1.12; } },
+        { name: '快速装填', glyph: 'SPD', tag: '频率强化', description: '自动普攻间隔缩短 12%。', available: (p) => p.attackInterval > 0.2, apply: (p) => { p.attackInterval = Math.max(0.2, p.attackInterval * 0.88); } },
+        { name: '高能电池', glyph: 'CD', tag: '技能强化', description: '技能冷却时间缩短 10%。', available: (p) => p.cooldownRate > 0.65, apply: (p) => { p.cooldownRate = Math.max(0.65, p.cooldownRate * 0.9); } },
+        { name: '轻装上阵', glyph: 'MOV', tag: '机动强化', description: '移动速度提高 12%。', available: (p) => p.speed < 170, apply: (p) => { p.speed = Math.min(170, p.speed * 1.12); } },
         { name: '生命维持', glyph: 'HP', tag: '生存强化', description: '最大生命增加 25，并立即回复 25。', apply: (p) => { p.maxHp += 25; p.hp = Math.min(p.maxHp, p.hp + 25); } },
         { name: '数据磁场', glyph: 'MAG', tag: '拾取强化', description: '经验拾取范围增加 28。', apply: (p) => { p.pickupRange += 28; } },
         { name: '交叉火力', glyph: '+1', tag: '稀有强化', description: '每次自动普攻额外发射一枚弹道。', available: (p) => p.multishot < 5, apply: (p) => { p.multishot += 1; } },
-        { name: '血样回收', glyph: 'VAM', tag: '稀有强化', description: '获得 2% 伤害吸血。', available: (p) => p.lifesteal < 0.08, apply: (p) => { p.lifesteal += 0.02; } },
+        { name: '血样回收', glyph: 'VAM', tag: '稀有强化', description: '获得 2% 伤害吸血。', available: (p) => (p.upgrades.commonLifesteal || 0) < 4, apply: (p) => { p.lifesteal += 0.02; p.upgrades.commonLifesteal = (p.upgrades.commonLifesteal || 0) + 1; } },
         { role: 'firebug', unique: 'prism', name: '棱镜弹仓', glyph: '24', tag: '火虫专属', description: '双枪由 18 发增至 24 发，扩大六属覆盖。', apply: (p) => { p.dualCount = 24; p.upgrades.prism = true; } },
         { role: 'firebug', unique: 'fuel', name: '助燃剂', glyph: '6S', tag: '火虫专属', description: '焰爆燃烧由 4 秒延长至 6 秒。', apply: (p) => { p.burnDuration = 6; p.upgrades.fuel = true; } },
         { role: 'firebug', unique: 'thunder', name: '雷痕', glyph: '×8', tag: '火虫专属', description: '刺入伤害提高，贯穿目标由 5 个增至 8 个。', apply: (p) => { p.pierceDamage = 2.2; p.pierceCount = 8; p.upgrades.thunder = true; } },
@@ -1129,8 +1300,17 @@
       const eligible = upgrades.filter((upgrade) => (!upgrade.role || upgrade.role === this.player.character) && (!upgrade.unique || !this.player.upgrades[upgrade.unique]) && (!upgrade.available || upgrade.available(this.player)));
       const characterCards = eligible.filter((upgrade) => upgrade.role);
       const generalCards = eligible.filter((upgrade) => !upgrade.role);
-      const picks = characterCards.length ? [characterCards[Math.floor(Math.random() * characterCards.length)]] : [];
-      picks.push(...this.shuffle(generalCards).slice(0, 3 - picks.length));
+      const attackNames = ['枪口校准', '快速装填', '高能电池', '交叉火力'];
+      const supportNames = ['生命维持', '轻装上阵', '数据磁场', '血样回收'];
+      const attackCards = generalCards.filter((upgrade) => attackNames.includes(upgrade.name));
+      const supportCards = generalCards.filter((upgrade) => supportNames.includes(upgrade.name));
+      const picks = [];
+      if (characterCards.length) picks.push(characterCards[Math.floor(Math.random() * characterCards.length)]);
+      for (const pool of [attackCards, supportCards]) {
+        if (pool.length) picks.push(pool[Math.floor(Math.random() * pool.length)]);
+      }
+      const fallback = this.shuffle(generalCards.filter((upgrade) => !picks.includes(upgrade)));
+      picks.push(...fallback.slice(0, 3 - picks.length));
       return this.shuffle(picks);
     }
 
@@ -1141,6 +1321,35 @@
         [result[i], result[j]] = [result[j], result[i]];
       }
       return result;
+    }
+
+    updateWard(dt) {
+      if (this.selectedMap !== 'ward') return;
+      const zone = this.wardZone;
+      zone.time += dt;
+      zone.grace = Math.max(0, zone.grace - dt);
+      if (zone.time >= 12) {
+        zone.time = 0;
+        zone.x = zone.nextX;
+        zone.y = zone.nextY;
+        this.chooseWardNext();
+      }
+      const inside = distance(this.player, zone) <= 100;
+      zone.pollution = clamp(zone.pollution + (inside ? -50 : 20) * dt, 0, 100);
+      if (zone.pollution >= 100 && zone.grace <= 0) {
+        zone.pollution = 25;
+        zone.grace = 1.25;
+        this.player.pollutionHits += 1;
+        this.hurtPlayer(10, null, null, true);
+      }
+    }
+
+    chooseWardNext() {
+      const zone = this.wardZone;
+      const angle = Math.floor(Math.random() * 4) * Math.PI / 2;
+      const length = 140 + Math.random() * 40;
+      zone.nextX = clamp(zone.x + Math.cos(angle) * length, -320, 320);
+      zone.nextY = clamp(zone.y + Math.sin(angle) * length, -320, 320);
     }
 
     updateWeather(dt) {
@@ -1170,7 +1379,7 @@
             enemy.hp -= 35;
             enemy.hitFlash = 1;
             this.damageTexts.push({ x: enemy.x, y: enemy.y - 15, value: 35, life: 0.65, color: '#f0d88a' });
-            if (enemy.hp <= 0) this.killEnemy(enemy);
+            if (enemy.hp <= 0) this.killEnemy(enemy, 'storm');
           }
           for (let i = 0; i < 18; i += 1) {
             this.particles.push({ x: strike.x + random(-8, 8), y: strike.y + random(-8, 8), vx: random(-70, 70), vy: random(-100, 20), life: random(0.2, 0.45), maxLife: 0.45, color: i % 2 ? '#f0d88a' : '#d9f7ff', size: random(1, 2.5) });
@@ -1207,6 +1416,11 @@
       $('wave-progress').style.width = `${clamp(this.waveTimer / WAVE_DURATION * 100, 0, 100)}%`;
       $('kill-value').textContent = this.player.kills;
       $('gold-value').textContent = this.player.gold;
+      $('ward-hud').classList.toggle('hidden', this.selectedMap !== 'ward');
+      if (this.selectedMap === 'ward') {
+        $('pollution-value').textContent = `${Math.round(this.wardZone.pollution)}%`;
+        $('pollution-fill').style.width = `${this.wardZone.pollution}%`;
+      }
       $('level-value').textContent = this.player.level;
       $('health-value').textContent = `${Math.ceil(Math.max(0, this.player.hp))} / ${this.player.maxHp}`;
       $('health-fill').style.width = `${clamp(this.player.hp / this.player.maxHp * 100, 0, 100)}%`;
@@ -1216,6 +1430,7 @@
       $('hud-character-name').textContent = character.name;
       $('hud-character-real').textContent = character.realName;
       $('hud-character-title').textContent = `${character.title} · ${character.element}`;
+      $('resonance-status').textContent = this.player.resonance ? '专属 3/3 · 共鸣已激活' : `专属 ${this.player.roleCardCount}/3`;
       $('mini-portrait').style.filter = character.id === 'waterbug' ? 'hue-rotate(210deg) brightness(.75)' : '';
       $('dual-name').textContent = character.dual;
       $('flame-name').textContent = character.flame;
@@ -1296,7 +1511,13 @@
       document.querySelectorAll('[data-archive-character]').forEach((button) => button.classList.toggle('active', button.dataset.archiveCharacter === id));
       document.querySelectorAll('[data-archive-section]').forEach((button) => button.classList.toggle('active', button.dataset.archiveSection === this.archiveSection));
 
-      if (this.archiveSection === 'records') {
+      if (this.archiveSection === 'training') {
+        $('archive-list').innerHTML = FIREBUG_TRAINING_ACHIEVEMENTS.map((entry) => {
+          const progress = this.trainingAchievementProgress(entry.id);
+          const unlockedTraining = this.globalStats().achievements.includes(entry.id);
+          return `<article class="archive-entry achievement ${unlockedTraining ? '' : 'locked'}"><small>TRAINING ACHIEVEMENT</small><h3>${entry.name}</h3><p>${entry.description}</p><span class="req">${unlockedTraining ? '已达成' : `${Math.min(progress, entry.target)} / ${entry.target}`}</span><div class="training-progress"><span style="width:${clamp(progress / entry.target * 100, 0, 100)}%"></span></div></article>`;
+        }).join('');
+      } else if (this.archiveSection === 'records') {
         const details = data.details.map((entry, index) => ({ ...entry, unlocked: index < unlocked, requirement: `完成第 ${index + 1} 局解锁` }));
         const profile = data.profile.map((entry, index) => ({ title: entry.label, text: entry.value, unlocked: index + 3 < unlocked, requirement: `完成第 ${index + 4} 局解锁` }));
         $('archive-list').innerHTML = [...details, ...profile].map((entry, index) => entry.unlocked
@@ -1344,6 +1565,7 @@
       this.drawGems();
       this.drawRings();
       this.drawAreas();
+      this.drawWardZone();
       this.drawStrikes();
 
       const drawables = this.enemies.map((enemy) => ({ y: enemy.y, type: 'enemy', value: enemy }));
@@ -1515,27 +1737,53 @@
         context.stroke();
         context.setLineDash([]);
         context.beginPath();
-        context.ellipse(point.x, point.y, boss ? 70 : 27, boss ? 42 : 16, 0, 0, TAU);
+        context.ellipse(point.x, point.y, boss ? 70 : enemy.type === 'bomber' ? 42 : 27, boss ? 42 : enemy.type === 'bomber' ? 25 : 16, 0, 0, TAU);
         context.stroke();
         context.restore();
       }
       context.save();
-      const brightness = `brightness(${1 + enemy.hitFlash * 2.5})`;
-      context.filter = enemy.type === 'spitter' ? `${brightness} hue-rotate(65deg) saturate(1.7)` : boss && enemy.phase === 3 ? `${brightness} hue-rotate(25deg) saturate(1.5)` : brightness;
+      if (enemy.hitFlash > 0 || enemy.type === 'spitter' || (boss && enemy.phase === 3)) {
+        const brightness = `brightness(${1 + enemy.hitFlash * 2.5})`;
+        context.filter = enemy.type === 'spitter' ? `${brightness} hue-rotate(65deg) saturate(1.7)` : boss && enemy.phase === 3 ? `${brightness} hue-rotate(25deg) saturate(1.5)` : brightness;
+      }
       if (heavy) {
         const sprite = this.eliteSprite.frame(enemy.facing, Math.floor(enemy.animationTime) % 2);
         const scale = boss ? 1.4 : 1;
         context.drawImage(sprite, Math.round(point.x - 24 * scale), Math.round(point.y - 52 * scale), 48 * scale, 68 * scale);
       } else {
         const sprite = this.crawlerFrames[Math.floor(enemy.animationTime) % 2];
+        const scale = enemy.type === 'bomber' ? 1.25 : enemy.type === 'membrane' ? 1.2 : enemy.type === 'strider' ? 0.8 : enemy.type === 'healer' ? 1.05 : 1;
         context.translate(Math.round(point.x), Math.round(point.y - 18));
+        if (enemy.type === 'strider') context.rotate(enemy.strafeSign * 0.18);
         if (enemy.x > this.player.x) context.scale(-1, 1);
-        context.drawImage(sprite, -12, -5);
+        context.drawImage(sprite, -12 * scale, -5 * scale, 24 * scale, 24 * scale);
       }
       context.restore();
       if (!CharacterRules.weakHidden(this)) {
         context.fillStyle = ELEMENTS[enemy.weak].color;
         context.fillRect(Math.round(point.x) - 1, Math.round(point.y) - (boss ? 68 : heavy ? 48 : 28), 3, 3);
+      }
+      if (enemy.type === 'healer') {
+        context.strokeStyle = '#89c979';
+        context.lineWidth = 2;
+        context.beginPath();
+        context.moveTo(point.x - 5, point.y - 29); context.lineTo(point.x + 5, point.y - 29);
+        context.moveTo(point.x, point.y - 34); context.lineTo(point.x, point.y - 24);
+        context.stroke();
+        if (enemy.healWindup > 0 || enemy.healPulse > 0) {
+          context.globalAlpha = 0.55;
+          for (const target of enemy.healTargets) {
+            const healed = this.worldToScreen(target.x, target.y);
+            context.beginPath(); context.moveTo(point.x, point.y - 12); context.lineTo(healed.x, healed.y - 8); context.stroke();
+          }
+          context.globalAlpha = 1;
+        }
+      }
+      if (enemy.type === 'membrane' && enemy.shielded) {
+        context.strokeStyle = '#82dce8';
+        context.beginPath();
+        context.ellipse(point.x, point.y - 7, 14, 18, 0, 0, TAU);
+        context.stroke();
       }
       if (enemy.analyzed > 0 || enemy.stunned > 0 || enemy.charmed > 0) {
         context.strokeStyle = enemy.charmed > 0 ? '#89c979' : enemy.stunned > 0 ? '#82dce8' : '#f0d88a';
@@ -1560,6 +1808,35 @@
         context.ellipse(point.x, point.y, area.radius, area.radius * 0.6, 0, 0, TAU);
         context.fill();
         context.stroke();
+      }
+    }
+
+    drawWardZone() {
+      if (this.selectedMap !== 'ward') return;
+      const context = this.context;
+      const zone = this.wardZone;
+      const point = this.worldToScreen(zone.x, zone.y);
+      context.fillStyle = 'rgba(201, 255, 82, 0.035)';
+      context.strokeStyle = 'rgba(201, 255, 82, 0.48)';
+      context.beginPath();
+      context.ellipse(point.x, point.y, 100, 60, 0, 0, TAU);
+      context.fill();
+      context.stroke();
+      context.beginPath();
+      context.moveTo(point.x - 6, point.y); context.lineTo(point.x + 6, point.y);
+      context.moveTo(point.x, point.y - 6); context.lineTo(point.x, point.y + 6);
+      context.stroke();
+      if (zone.time >= 9.5) {
+        const next = this.worldToScreen(zone.nextX, zone.nextY);
+        context.strokeStyle = 'rgba(126, 213, 223, 0.55)';
+        context.setLineDash([4, 4]);
+        context.beginPath();
+        context.ellipse(next.x, next.y, 100, 60, 0, 0, TAU);
+        context.stroke();
+        context.beginPath();
+        context.moveTo(point.x, point.y); context.lineTo(next.x, next.y);
+        context.stroke();
+        context.setLineDash([]);
       }
     }
 

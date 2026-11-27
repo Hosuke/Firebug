@@ -9,6 +9,10 @@
     rain: {
       id: 'rain', name: '雨夜观测站', english: 'RAIN OBSERVATORY', weather: 'storm',
       description: '每 14 秒一次雷暴，落雷提前 1.25 秒标记。雷击同时伤害玩家与怪物，可用于反制怪群。'
+    },
+    ward: {
+      id: 'ward', name: '零号病栋', english: 'WARD ZERO', weather: 'ward',
+      description: '消毒灯区每 12 秒转移。灯区外积累污染，满值受到伤害；灯区内敌人移速降低。'
     }
   };
 })();
