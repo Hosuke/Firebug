@@ -333,5 +333,7 @@
   $('card-search').addEventListener('input', filterCards);
   $('card-category').addEventListener('change', filterCards);
   window.addEventListener('hashchange', scrollToLocationHash);
+  window.addEventListener('load', () => setTimeout(scrollToLocationHash, 0));
+  document.fonts?.ready.then(scrollToLocationHash);
   loadManual();
 })();
