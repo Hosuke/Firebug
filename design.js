@@ -256,7 +256,7 @@
     groups.push(archiveGroup('详细档案', '03', data.details.map((entry) => `
       <article class="archive-record"><small>${escapeHTML(entry.type)}</small><h5>${escapeHTML(entry.title)}</h5><p>${escapeHTML(entry.text)}</p></article>
     `)));
-    groups.push(archiveGroup('个人资料', '24', [`<dl class="profile-list">${data.profile.map((entry) => `
+    groups.push(archiveGroup('个人资料', '28', [`<dl class="profile-list">${data.profile.map((entry) => `
       <div class="profile-row archive-record"><dt>${escapeHTML(entry.label)}</dt><dd>${escapeHTML(entry.value)}</dd></div>
     `).join('')}</dl>`]));
     groups.push(archiveGroup('专属成就', '02', data.achievements.map((entry) => `
