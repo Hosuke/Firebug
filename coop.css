@@ -48,3 +48,37 @@
 .coop-bottom { grid-template-columns: 190px minmax(220px, 1fr) auto; }
 #network-readout { color: #6d8a91; }
 @media (max-width: 850px), (max-height: 650px) { .coop-card { min-height: 0; } .coop-heading { padding: 12px 0; } .room-code { margin-top: 14px; font-size: 28px; } }
+
+.coop-map-select { margin: 14px 0 16px; }
+.coop-map-heading { display: flex; justify-content: space-between; margin-bottom: 7px; color: #879ba2; font-size: 9px; }
+.coop-map-heading small { color: #5f7880; font-size: 8px; }
+.coop-map-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.coop-map-tabs button { min-height: 32px; padding: 0 4px; border: 1px solid #354e56; background: #0b151b; color: #789098; font-size: 9px; }
+.coop-map-tabs button.active { border-color: var(--acid); background: rgba(201, 255, 82, .07); color: var(--acid); }
+.coop-map-tabs button:disabled { cursor: default; opacity: .65; }
+#coop-map-description { min-height: 28px; margin: 8px 0 0; color: #667e86; font-size: 9px; line-height: 1.55; }
+.coop-map-status { position: absolute; top: 79px; right: 22px; max-width: 220px; padding: 7px 10px; border-right: 2px solid var(--cyan); background: rgba(6, 14, 19, .72); color: #93abb1; font: 8px ui-monospace, "PingFang SC", sans-serif; text-align: right; }
+.coop-map-status.garden { border-color: #89c979; }
+.coop-map-status.rain { border-color: #b9a4f2; }
+.coop-map-status.ward { border-color: #82dce8; }
+#coop-boss-hud { z-index: 4; }
+#upgrade-screen { z-index: 30; }
+#upgrade-screen .upgrade-cards { position: relative; z-index: 1; }
+#upgrade-status.waiting { color: var(--acid); }
+@media (max-width: 650px) {
+  .coop-map-select { margin: 10px 0; }
+  .coop-map-tabs button { min-height: 38px; }
+  .coop-map-status { top: 72px; right: 12px; max-width: 155px; }
+  .coop-start .start-layout { padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(28px, env(safe-area-inset-bottom)); }
+  .coop-start .operator-card { margin: 0 16px; }
+  #upgrade-screen .upgrade-cards { width: min(88vw, 390px); max-height: 68vh; padding: 3px; }
+  #upgrade-screen .upgrade-card { min-height: 132px; padding: 15px; }
+  #upgrade-screen .upgrade-card .upgrade-glyph { float: right; width: 38px; height: 38px; margin: 8px 0 8px 12px; }
+  #upgrade-screen .upgrade-card h3 { margin-top: 15px; font-size: 14px; }
+  #upgrade-screen .upgrade-card p { margin-bottom: 24px; font-size: 10px; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .coop-bottom { left: 142px; right: 142px; }
+  .coop-player-panel { padding: 7px 8px; }
+  .player-panels { width: 142px; left: 12px; }
+}

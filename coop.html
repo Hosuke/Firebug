@@ -6,15 +6,15 @@
   <meta name="theme-color" content="#080d12">
   <meta name="description" content="火虫 Firebug 双人在线协同训练：共同升级、独立行动、靠近救援。">
   <meta property="og:title" content="火虫 Firebug · 双人协同训练">
-  <meta property="og:description" content="火虫与水虫，共享同一片训练场。创建房间，邀请同伴一起完成六波训练。">
+  <meta property="og:description" content="火虫与水虫，从四片训练区域中选择战场。独立构筑、共同升级，邀请同伴一起击败最终 Boss。">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://hosuke.github.io/Firebug/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
   <title>火虫 Firebug · 双人协同训练</title>
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="coop.css">
+  <link rel="stylesheet" href="coop.css?v=0.8.0">
   <script src="sprite-stack.js" defer></script>
-  <script type="module" src="coop.js"></script>
+  <script type="module" src="coop.js?v=0.8.0"></script>
 </head>
 <body>
   <main id="app">
@@ -47,6 +47,16 @@
             <button id="room-code" class="room-code" title="复制房间码">------</button>
             <p class="copy-hint">点击房间码复制 · 两名玩家到齐后由火虫开始</p>
             <div id="lobby-players" class="lobby-players"></div>
+            <div class="coop-map-select">
+              <div class="coop-map-heading"><span>训练区域</span><small id="map-permission">火虫可选择</small></div>
+              <div id="coop-map-tabs" class="coop-map-tabs">
+                <button data-map="standard" class="active">训练场</button>
+                <button data-map="rain">雨夜</button>
+                <button data-map="ward">病栋</button>
+                <button data-map="garden">温室</button>
+              </div>
+              <p id="coop-map-description">无环境干扰，专注协同走位与构筑。</p>
+            </div>
             <button id="start-coop-button" class="primary-button" disabled>等待另一名玩家 <small>02</small></button>
             <button id="leave-button" class="text-button lobby-leave">离开房间</button>
           </div>
@@ -58,20 +68,28 @@
 
     <section id="hud" class="hud hidden">
       <header class="topbar">
-        <div class="facility-mark"><span class="status-dot"></span><div><strong>双人协同训练</strong><small id="hud-room">ROOM / ------</small></div></div>
+        <div class="facility-mark"><span class="status-dot"></span><div><strong id="coop-map-name">双人协同训练</strong><small id="hud-room">ROOM / ------</small></div></div>
         <div class="wave-readout"><small>共同波次</small><strong><span id="wave-value">01</span><i>/</i><span>06</span></strong><div class="wave-track"><span id="wave-progress"></span></div></div>
         <div class="run-stats"><div><small>团队击杀</small><strong id="kill-value">0</strong></div><div><small>延迟</small><strong id="ping-value">--</strong></div><button id="coop-leave-game" class="icon-button" aria-label="离开房间">×</button></div>
       </header>
       <div id="player-panels" class="player-panels"></div>
+      <div id="coop-boss-hud" class="elite-hud hidden"><div><small>FINAL REACTION</small><strong id="coop-boss-name">零号畸变体</strong></div><div class="elite-track"><span id="coop-boss-fill"></span></div></div>
+      <div id="coop-map-status" class="coop-map-status hidden"></div>
       <div id="coop-event" class="wave-banner hidden"><small>COOPERATIVE SIGNAL</small><strong id="event-title">WAVE 01</strong><span id="event-note">同步完成</span></div>
       <div id="rescue-prompt" class="rescue-prompt hidden"><small>RESCUE PROTOCOL</small><strong id="rescue-text">保持靠近，正在救援</strong><div><span id="rescue-fill"></span></div></div>
       <footer class="bottom-hud coop-bottom">
         <div class="identity-block"><div id="local-portrait" class="mini-portrait"></div><div><strong id="local-name">火虫</strong><small id="local-character">原初训练者</small></div></div>
         <div class="vitals"><div class="health-line"><span>生命</span><div class="health-track"><i id="health-fill"></i></div><strong id="health-value">150 / 150</strong></div><div class="xp-line"><span>LV.<b id="level-value">1</b></span><div class="xp-track"><i id="xp-fill"></i></div><small id="xp-value">0 / 24</small></div></div>
-        <div class="skills"><button id="skill-q" class="skill ready"><span class="key">Q</span><i class="skill-icon dual-icon"></i><strong id="dual-name">双枪</strong><small class="cooldown"></small><b class="cooldown-mask"></b></button><button id="skill-e" class="skill ready"><span class="key">E</span><i class="skill-icon flame-icon"></i><strong id="flame-name">焰爆</strong><small class="cooldown"></small><b class="cooldown-mask"></b></button><div class="auto-skill"><span>团队</span><i></i><div><strong>协同等级</strong><small>自动同步强化</small></div></div></div>
+        <div class="skills"><button id="skill-q" class="skill ready"><span class="key">Q</span><i class="skill-icon dual-icon"></i><strong id="dual-name">双枪</strong><small class="cooldown"></small><b class="cooldown-mask"></b></button><button id="skill-e" class="skill ready"><span class="key">E</span><i class="skill-icon flame-icon"></i><strong id="flame-name">焰爆</strong><small class="cooldown"></small><b class="cooldown-mask"></b></button><div class="auto-skill"><span>构筑</span><i></i><div><strong id="coop-build-count">0 张数据卡</strong><small id="coop-build-latest">升级时双方各选一张</small></div></div></div>
       </footer>
-      <div class="control-hint">WASD 移动 · 鼠标瞄准 · Q / E 技能 · 靠近倒地队友自动救援</div>
+      <div id="touch-controls" aria-label="触屏操作"><div id="joystick" aria-label="虚拟移动摇杆"><span id="joystick-nub"></span><small>移动</small></div></div>
+      <div class="control-hint">WASD 移动 · 鼠标瞄准 · Q / E 技能 · 数字 1 / 2 / 3 选卡 · 靠近倒地队友自动救援</div>
       <div id="network-readout" class="performance">CONNECTING</div>
+    </section>
+
+    <section id="upgrade-screen" class="overlay modal-overlay hidden">
+      <div class="modal-heading"><small>COOPERATIVE DATA DRAFT</small><h2>协同构筑升级</h2><p id="upgrade-status">双方各选一张，全部确认后继续战斗</p></div>
+      <div id="upgrade-cards" class="upgrade-cards"></div>
     </section>
 
     <section id="result-screen" class="overlay modal-overlay hidden">

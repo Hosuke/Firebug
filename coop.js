@@ -1,3 +1,5 @@
+import { COOP_MAPS } from './shared/coop-core.js';
+
 const WIDTH = 640;
 const HEIGHT = 360;
 const TAU = Math.PI * 2;
@@ -49,8 +51,14 @@ class FirebugCoop {
     this.room = '';
     this.snapshot = null;
     this.lobbyPlayers = [];
+    this.mapId = 'standard';
+    this.draftLevel = 0;
+    this.localDraftPick = null;
+    this.connectionTimer = null;
     this.playing = false;
     this.keys = new Set();
+    this.touchMove = { x: 0, y: 0 };
+    this.joystickPointer = null;
     this.mouse = { x: WIDTH / 2, y: HEIGHT / 2, active: false };
     this.camera = { x: 0, y: 0 };
     this.displays = new Map();
@@ -73,9 +81,11 @@ class FirebugCoop {
     this.workerBase = new URLSearchParams(location.search).get('worker') || this.defaultWorkerBase();
     $('connection-message').textContent = location.hostname === '127.0.0.1' || location.hostname === 'localhost'
       ? '本地联机服务器：127.0.0.1:8787'
-      : '联机服务器：Cloudflare / firebug-coop';
+      : '联机节点：Cloudflare / coop.rishudo.com';
     $('player-name').value = localStorage.getItem('firebug-coop-name') || '训练者';
     this.bindEvents();
+    this.bindJoystick();
+    this.lockMobileViewport();
     setInterval(() => this.sendInput(), 50);
     setInterval(() => this.sendPing(), 2000);
     requestAnimationFrame((time) => this.loop(time));
@@ -83,7 +93,7 @@ class FirebugCoop {
 
   defaultWorkerBase() {
     if (['127.0.0.1', 'localhost'].includes(location.hostname)) return 'ws://127.0.0.1:8787/api/coop';
-    return 'wss://firebug-coop.rishudo.workers.dev/api/coop';
+    return 'wss://coop.rishudo.com/api/coop';
   }
 
   createDecor() {
@@ -105,6 +115,13 @@ class FirebugCoop {
       catch { this.toast(`房间码：${this.room}`); }
     });
     $('start-coop-button').addEventListener('click', () => this.send({ type: 'start' }));
+    for (const button of document.querySelectorAll('#coop-map-tabs button')) {
+      button.addEventListener('click', () => {
+        if (this.slot !== 0) return;
+        this.selectMap(button.dataset.map);
+        this.send({ type: 'map', mapId: button.dataset.map });
+      });
+    }
     $('restart-button').addEventListener('click', () => {
       $('result-screen').classList.add('hidden');
       this.send({ type: 'start' });
@@ -117,6 +134,10 @@ class FirebugCoop {
       if (!this.playing) return;
       this.keys.add(event.code);
       if (event.repeat) return;
+      if (this.snapshot?.status === 'upgrade' && ['Digit1', 'Digit2', 'Digit3'].includes(event.code)) {
+        this.chooseUpgrade(Number(event.code.slice(-1)) - 1);
+        return;
+      }
       if (event.code === 'KeyQ' || event.code === 'Space') this.castSkill('dual');
       if (event.code === 'KeyE') this.castSkill('flame');
     });
@@ -132,11 +153,67 @@ class FirebugCoop {
       this.mouse.active = true;
     });
     this.canvas.addEventListener('pointerdown', (event) => {
-      if (!this.playing) return;
+      if (!this.playing || event.pointerType !== 'mouse') return;
       if (event.button === 0) this.castSkill('dual');
       if (event.button === 2) this.castSkill('flame');
     });
     this.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  }
+
+  bindJoystick() {
+    const joystick = $('joystick');
+    const nub = $('joystick-nub');
+    const update = (event) => {
+      const rect = joystick.getBoundingClientRect();
+      const radius = rect.width * 0.34;
+      let dx = event.clientX - (rect.left + rect.width / 2);
+      let dy = event.clientY - (rect.top + rect.height / 2);
+      const length = Math.hypot(dx, dy);
+      if (length > radius) { dx = dx / length * radius; dy = dy / length * radius; }
+      this.touchMove.x = dx / radius;
+      this.touchMove.y = dy / radius;
+      nub.style.transform = `translate(${dx}px, ${dy}px)`;
+    };
+    const release = (event) => {
+      if (event.pointerId !== this.joystickPointer) return;
+      this.joystickPointer = null;
+      this.touchMove.x = 0;
+      this.touchMove.y = 0;
+      nub.style.transform = '';
+      this.sendInput();
+    };
+    joystick.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      this.joystickPointer = event.pointerId;
+      joystick.setPointerCapture(event.pointerId);
+      update(event);
+      this.sendInput();
+    });
+    joystick.addEventListener('pointermove', (event) => {
+      if (event.pointerId === this.joystickPointer) update(event);
+    });
+    joystick.addEventListener('pointerup', release);
+    joystick.addEventListener('pointercancel', release);
+  }
+
+  lockMobileViewport() {
+    const updateHeight = () => {
+      const height = window.visualViewport?.height || window.innerHeight;
+      document.documentElement.style.setProperty('--app-height', `${height}px`);
+    };
+    updateHeight();
+    window.addEventListener('resize', updateHeight);
+    window.addEventListener('orientationchange', updateHeight);
+    window.visualViewport?.addEventListener('resize', updateHeight);
+    if (!matchMedia('(pointer: coarse)').matches) return;
+    const prevent = (event) => event.preventDefault();
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, prevent, { passive: false });
+    document.addEventListener('dblclick', prevent, { passive: false });
+    document.addEventListener('contextmenu', prevent);
+    document.addEventListener('touchmove', (event) => {
+      if (event.target.closest('.start-layout, .upgrade-cards, .result-card')) return;
+      if (this.playing) event.preventDefault();
+    }, { passive: false });
   }
 
   makeRoomCode() {
@@ -150,23 +227,45 @@ class FirebugCoop {
     const name = $('player-name').value.trim().slice(0, 12) || '训练者';
     localStorage.setItem('firebug-coop-name', name);
     if (this.socket) this.socket.close();
+    clearTimeout(this.connectionTimer);
     this.room = room;
-    this.connectionError(`正在连接房间 ${room}…`, false);
+    this.connectionError(`正在连接 Cloudflare 联机节点 · 房间 ${room}…`, false);
     const url = `${this.workerBase}/${room}?name=${encodeURIComponent(name)}`;
-    try { this.socket = new WebSocket(url); }
+    let socket;
+    try { socket = new WebSocket(url); }
     catch { this.connectionError('联机地址无效。'); return; }
-    this.socket.addEventListener('open', () => { $('server-status').textContent = 'SERVER · CONNECTED'; });
-    this.socket.addEventListener('message', (event) => {
+    this.socket = socket;
+    this.connectionTimer = setTimeout(() => {
+      if (this.socket !== socket || socket.readyState !== WebSocket.CONNECTING) return;
+      socket.close();
+      this.connectionError('连接超时。当前网络可能无法访问联机节点，请切换 Wi-Fi 或网络后重试。');
+    }, 10000);
+    socket.addEventListener('open', () => {
+      if (this.socket !== socket) return;
+      clearTimeout(this.connectionTimer);
+      $('server-status').textContent = 'SERVER · CONNECTED';
+      this.connectionError('节点已连接，正在分配训练位置…', false);
+    });
+    socket.addEventListener('message', (event) => {
+      if (this.socket !== socket) return;
       let message;
       try { message = JSON.parse(event.data); } catch { return; }
       this.onMessage(message);
     });
-    this.socket.addEventListener('error', () => this.connectionError('无法连接联机服务器，请确认 Worker 已启动。'));
-    this.socket.addEventListener('close', () => {
+    socket.addEventListener('error', () => {
+      if (this.socket !== socket) return;
+      this.connectionError('无法连接联机节点。境内移动网络如持续失败，请切换 Wi-Fi 重试。');
+    });
+    socket.addEventListener('close', (event) => {
+      if (this.socket !== socket) return;
+      clearTimeout(this.connectionTimer);
       $('server-status').textContent = 'SERVER · OFFLINE';
-      if (this.playing) {
+      const wasConnected = this.playing || this.playerId !== null;
+      if (wasConnected) {
         this.resetConnection();
-        this.connectionError('与房间的连接已断开。');
+        this.connectionError(`与房间的连接已断开（${event.code}），请重新加入。`);
+      } else if (event.code !== 1000) {
+        this.connectionError(`连接未建立（${event.code}）。请检查网络后重试。`);
       }
     });
   }
@@ -182,9 +281,13 @@ class FirebugCoop {
       $('hud-room').textContent = `ROOM / ${this.room}`;
     } else if (message.type === 'lobby') {
       this.lobbyPlayers = message.players;
+      this.selectMap(message.mapId || 'standard');
       this.updateLobby();
     } else if (message.type === 'started') {
       this.playing = true;
+      this.draftLevel = 0;
+      this.localDraftPick = null;
+      $('upgrade-screen').classList.add('hidden');
       this.snapshot = null;
       this.displays.clear();
       this.projectileDisplays.clear();
@@ -205,12 +308,14 @@ class FirebugCoop {
         for (const projectile of this.snapshot.projectiles) this.projectileDisplays.set(projectile.id, { x: projectile.x, y: projectile.y });
       } else this.applyDelta(message);
       if (!this.snapshot) return;
-      this.playing = this.snapshot.status === 'playing';
+      this.mapId = this.snapshot.mapId || this.mapId;
+      this.playing = ['playing', 'upgrade'].includes(this.snapshot.status);
       this.reconcilePrediction();
       this.processImpacts(previous);
       this.updateHUD();
+      this.updateDraft();
       for (const event of this.snapshot.events) this.toast(event.text);
-      if (this.snapshot.status !== 'playing' && previous?.status === 'playing') this.showResult();
+      if (!this.playing && ['playing', 'upgrade'].includes(previous?.status)) this.showResult();
     } else if (message.type === 'pong') {
       this.ping = Math.max(0, Math.round(performance.now() - this.lastPingSent));
     }
@@ -219,7 +324,7 @@ class FirebugCoop {
   applyDelta(delta) {
     const state = this.snapshot;
     if (!state) return;
-    for (const key of ['status', 'time', 'wave', 'waveTimer', 'level', 'xp', 'nextXp', 'kills', 'gold']) state[key] = delta[key];
+    for (const key of ['status', 'mapId', 'time', 'wave', 'waveTimer', 'level', 'xp', 'nextXp', 'kills', 'gold', 'ward', 'garden', 'weatherFlash', 'draft']) state[key] = delta[key];
     const players = new Map(state.players.map((player) => [player.id, player]));
     for (const update of delta.players) {
       if (players.has(update.id)) Object.assign(players.get(update.id), update);
@@ -237,11 +342,25 @@ class FirebugCoop {
     for (const id of delta.projectilesRemoved) projectiles.delete(id);
     state.projectiles = [...projectiles.values()];
     state.gems = delta.gems.map((gem) => ({ ...gem, time: state.gems.find((before) => before.id === gem.id)?.time || 0 }));
+    state.strikes = delta.strikes.map((strike) => ({ ...strike }));
     state.rings.push(...delta.ringsAdded);
     state.events = delta.events;
   }
 
+  selectMap(mapId) {
+    this.mapId = COOP_MAPS[mapId] ? mapId : 'standard';
+    const map = COOP_MAPS[this.mapId];
+    for (const button of document.querySelectorAll('#coop-map-tabs button')) {
+      button.classList.toggle('active', button.dataset.map === this.mapId);
+      button.disabled = this.slot !== 0;
+    }
+    $('coop-map-description').textContent = map.description;
+    $('coop-map-name').textContent = map.name;
+    $('map-permission').textContent = this.slot === 0 ? '由你选择' : '由火虫选择';
+  }
+
   updateLobby() {
+    this.selectMap(this.mapId);
     const slots = [0, 1].map((slot) => this.lobbyPlayers.find((player) => player.slot === slot));
     $('lobby-players').innerHTML = slots.map((player, slot) => player
       ? `<div class="lobby-player ${slot ? 'water' : ''}"><span>0${slot + 1}</span><div><strong>${player.name}</strong><small>${slot ? '水虫 · 夜行水影' : '火虫 · 原初训练者'}</small></div><b>${slot === this.slot ? 'YOU' : 'READY'}</b></div>`
@@ -257,11 +376,11 @@ class FirebugCoop {
 
   castSkill(skill) {
     const local = this.localPlayer();
-    if (!this.playing || !local || local.downed || local.dead || this.skillCooldowns[skill] > 0) return;
+    if (!this.playing || this.snapshot?.status !== 'playing' || !local || local.downed || local.dead || this.skillCooldowns[skill] > 0) return;
     const serverCooldown = skill === 'dual' ? local.dualCooldown : local.flameCooldown;
     if (serverCooldown > 0) return;
     const water = local.character === 'waterbug';
-    const cooldown = skill === 'dual' ? (water ? 11 : 10) : (water ? 8 : 9);
+    const cooldown = (skill === 'dual' ? (water ? 11 : 10) : (water ? 8 : 9)) * (local.cooldownRate || 1);
     this.skillCooldowns[skill] = cooldown;
     const position = this.position(local);
     this.snapshot.rings.push({
@@ -275,22 +394,15 @@ class FirebugCoop {
   }
 
   sendInput() {
-    if (!this.playing || !this.snapshot) return;
+    if (!this.playing || this.snapshot?.status !== 'playing' || !this.snapshot) return;
     const local = this.snapshot.players.find((player) => player.id === this.playerId);
     if (!local) return;
     const predicted = this.position(local);
     const screen = this.worldToScreen(predicted.x, predicted.y);
     const aim = this.mouse.active ? Math.atan2(this.mouse.y - screen.y, this.mouse.x - screen.x) : 0;
-    this.send({
-      type: 'input',
-      input: {
-        up: this.keys.has('KeyW') || this.keys.has('ArrowUp'),
-        down: this.keys.has('KeyS') || this.keys.has('ArrowDown'),
-        left: this.keys.has('KeyA') || this.keys.has('ArrowLeft'),
-        right: this.keys.has('KeyD') || this.keys.has('ArrowRight'),
-        aim
-      }
-    });
+    const moveX = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft')) + this.touchMove.x;
+    const moveY = Number(this.keys.has('KeyS') || this.keys.has('ArrowDown')) - Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) + this.touchMove.y;
+    this.send({ type: 'input', input: { moveX, moveY, aim } });
   }
 
   sendPing() {
@@ -315,8 +427,14 @@ class FirebugCoop {
     this.prediction = null;
     this.playerId = null;
     this.slot = null;
+    this.draftLevel = 0;
+    this.localDraftPick = null;
     this.keys.clear();
+    this.touchMove.x = 0;
+    this.touchMove.y = 0;
+    $('joystick-nub').style.transform = '';
     $('hud').classList.add('hidden');
+    $('upgrade-screen').classList.add('hidden');
     $('result-screen').classList.add('hidden');
     $('lobby-screen').classList.remove('hidden');
     $('connection-setup').classList.remove('hidden');
@@ -330,6 +448,52 @@ class FirebugCoop {
 
   localPlayer() { return this.snapshot?.players.find((player) => player.id === this.playerId); }
 
+  chooseUpgrade(index) {
+    const draft = this.snapshot?.draft;
+    if (this.snapshot?.status !== 'upgrade' || !draft || this.localDraftPick || draft.picks[this.playerId]) return;
+    const choices = draft.choices[this.playerId] || [];
+    if (!choices[index]) return;
+    this.localDraftPick = choices[index].id;
+    for (const button of $('upgrade-cards').querySelectorAll('button')) button.disabled = true;
+    $('upgrade-status').textContent = `已选择「${choices[index].name}」· 等待队友确认`;
+    $('upgrade-status').classList.add('waiting');
+    this.send({ type: 'choose', index });
+  }
+
+  updateDraft() {
+    const draft = this.snapshot?.draft;
+    const screen = $('upgrade-screen');
+    if (!draft) {
+      screen.classList.add('hidden');
+      this.draftLevel = 0;
+      this.localDraftPick = null;
+      return;
+    }
+    const choices = draft.choices[this.playerId] || [];
+    if (this.draftLevel !== draft.level) {
+      this.draftLevel = draft.level;
+      this.localDraftPick = null;
+      const container = $('upgrade-cards');
+      container.replaceChildren();
+      choices.forEach((upgrade, index) => {
+        const button = document.createElement('button');
+        button.className = 'upgrade-card';
+        button.innerHTML = `<span class="number">0${index + 1} / DATA CARD</span><div class="upgrade-glyph"><span>${upgrade.glyph}</span></div><h3>${upgrade.name}</h3><p>${upgrade.description}</p><small>${upgrade.tag}</small>`;
+        button.addEventListener('click', () => this.chooseUpgrade(index));
+        container.appendChild(button);
+      });
+    }
+    const picked = draft.picks[this.playerId] || this.localDraftPick;
+    const partner = this.snapshot.players.find((player) => player.id !== this.playerId && !player.dead);
+    const waiting = partner && !draft.picks[partner.id];
+    $('upgrade-status').textContent = picked
+      ? waiting ? `已写入「${choices.find((choice) => choice.id === picked)?.name || '数据卡'}」· 等待队友确认` : '构筑确认完成，正在恢复连接…'
+      : `LV.${draft.level} · 双方各选一张，全部确认后继续战斗`;
+    $('upgrade-status').classList.toggle('waiting', Boolean(picked));
+    for (const button of $('upgrade-cards').querySelectorAll('button')) button.disabled = Boolean(picked);
+    screen.classList.remove('hidden');
+  }
+
   updateHUD() {
     const snapshot = this.snapshot;
     if (!snapshot) return;
@@ -342,7 +506,7 @@ class FirebugCoop {
     $('level-value').textContent = snapshot.level;
     $('xp-value').textContent = `${snapshot.xp} / ${snapshot.nextXp}`;
     $('xp-fill').style.width = `${snapshot.xp / snapshot.nextXp * 100}%`;
-    $('health-value').textContent = `${Math.ceil(Math.max(0, local.hp))} / ${local.maxHp}`;
+    $('health-value').textContent = `${Math.ceil(Math.max(0, local.hp))} / ${local.maxHp}${local.barrier > 0 ? ` +${Math.ceil(local.barrier)}` : ''}`;
     $('health-fill').style.width = `${clamp(local.hp / local.maxHp * 100, 0, 100)}%`;
     const water = local.character === 'waterbug';
     $('local-name').textContent = local.name;
@@ -352,12 +516,28 @@ class FirebugCoop {
     $('local-portrait').style.filter = water ? 'hue-rotate(210deg) brightness(.75)' : '';
     this.skillCooldowns.dual = Math.max(this.skillCooldowns.dual, local.dualCooldown);
     this.skillCooldowns.flame = Math.max(this.skillCooldowns.flame, local.flameCooldown);
-    this.updateSkill('skill-q', this.skillCooldowns.dual, water ? 11 : 10);
-    this.updateSkill('skill-e', this.skillCooldowns.flame, water ? 8 : 9);
+    this.updateSkill('skill-q', this.skillCooldowns.dual, (water ? 11 : 10) * (local.cooldownRate || 1));
+    this.updateSkill('skill-e', this.skillCooldowns.flame, (water ? 8 : 9) * (local.cooldownRate || 1));
+    $('coop-build-count').textContent = `${local.upgradeCount || 0} 张数据卡`;
+    $('coop-build-latest').textContent = local.upgradeNames?.length ? local.upgradeNames.slice(-2).join(' · ') : '升级时双方各选一张';
+    $('coop-map-name').textContent = COOP_MAPS[this.mapId]?.name || '双人协同训练';
+    const boss = snapshot.enemies.find((enemy) => enemy.type === 'boss');
+    $('coop-boss-hud').classList.toggle('hidden', !boss);
+    if (boss) {
+      $('coop-boss-name').textContent = `${boss.variant === 'cultivator' ? '主培育体 · 茧心' : '零号畸变体'} · 阶段 ${boss.phase}`;
+      $('coop-boss-fill').style.width = `${clamp(boss.hp / boss.maxHp * 100, 0, 100)}%`;
+    }
+    const mapStatus = $('coop-map-status');
+    mapStatus.className = `coop-map-status ${this.mapId}`;
+    if (this.mapId === 'rain') mapStatus.textContent = snapshot.strikes.length ? `落雷预警 · ${snapshot.strikes.length} 个标记` : '雷暴充能中';
+    else if (this.mapId === 'ward') mapStatus.textContent = `污染 ${Math.round(local.pollution || 0)}% · 灯区内净化`;
+    else if (this.mapId === 'garden') mapStatus.textContent = snapshot.garden.active ? '培养区活跃 · 回复 4/s' : `培养区休眠 · ${Math.ceil(12 - snapshot.garden.time)}s`;
+    else mapStatus.textContent = '';
+    mapStatus.classList.toggle('hidden', this.mapId === 'standard');
     $('network-readout').textContent = `20 HZ SIM · 10 HZ DELTA · ${snapshot.enemies.length} HOSTILES · ${this.ping === null ? '--' : this.ping + ' MS'}`;
     $('player-panels').innerHTML = snapshot.players.map((player) => `
       <div class="coop-player-panel ${player.character === 'waterbug' ? 'water' : ''} ${player.downed ? 'downed' : ''}">
-        <div><strong>${player.name}${player.id === this.playerId ? ' / 你' : ''}</strong><small>${Math.ceil(Math.max(0, player.hp))} HP</small></div>
+        <div><strong>${player.name}${player.id === this.playerId ? ' / 你' : ''}</strong><small>${Math.ceil(Math.max(0, player.hp))} HP${player.barrier > 0 ? ` +${Math.ceil(player.barrier)}` : ''}</small></div>
         <div class="player-health"><span style="width:${clamp(player.hp / player.maxHp * 100, 0, 100)}%"></span></div>
         ${player.downed ? `<p>倒地 · ${player.bleedout.toFixed(1)}s</p>` : player.dead ? '<p>连接或数据已丢失</p>' : ''}
       </div>`).join('');
@@ -378,6 +558,7 @@ class FirebugCoop {
 
   showResult() {
     const snapshot = this.snapshot;
+    $('upgrade-screen').classList.add('hidden');
     $('result-title').textContent = snapshot.status === 'victory' ? '协同训练完成' : '协同训练失败';
     $('result-quote').textContent = snapshot.status === 'victory' ? '两份数据，均已回收。做得不错。' : '连接另一份数据，再试一次。';
     $('result-wave').textContent = String(snapshot.wave).padStart(2, '0');
@@ -463,15 +644,16 @@ class FirebugCoop {
     for (const id of this.projectileDisplays.keys()) if (!currentProjectiles.has(id)) this.projectileDisplays.delete(id);
 
     const local = this.localPlayer();
-    if (!this.playing || !local || local.downed || local.dead) return;
+    if (!this.playing || this.snapshot.status !== 'playing' || !local || local.downed || local.dead) return;
     if (!this.prediction) this.reconcilePrediction();
-    let dx = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
-    let dy = Number(this.keys.has('KeyS') || this.keys.has('ArrowDown')) - Number(this.keys.has('KeyW') || this.keys.has('ArrowUp'));
+    const dx = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft')) + this.touchMove.x;
+    const dy = Number(this.keys.has('KeyS') || this.keys.has('ArrowDown')) - Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) + this.touchMove.y;
     if (!dx && !dy) return;
     const length = Math.hypot(dx, dy);
-    const speed = local.character === 'waterbug' ? 103 : 92;
-    this.prediction.x = clamp(this.prediction.x + dx / length * speed * dt, -780, 780);
-    this.prediction.y = clamp(this.prediction.y + dy / length * speed * dt, -780, 780);
+    const magnitude = Math.min(1, length);
+    const speed = local.speed || (local.character === 'waterbug' ? 103 : 92);
+    this.prediction.x = clamp(this.prediction.x + dx / length * speed * magnitude * dt, -780, 780);
+    this.prediction.y = clamp(this.prediction.y + dy / length * speed * magnitude * dt, -780, 780);
   }
 
   processImpacts(previous) {
@@ -487,7 +669,10 @@ class FirebugCoop {
       this.audio.hit();
     }
     for (const enemy of previous.enemies.values()) {
-      if (!currentEnemyIds.has(enemy.id)) this.spawnParticles(enemy.x, enemy.y - 4, '#ff6b9f', enemy.type === 'elite' ? 24 : 10, 95);
+      if (currentEnemyIds.has(enemy.id)) continue;
+      const heavy = enemy.type === 'elite' || enemy.type === 'boss';
+      this.spawnParticles(enemy.x, enemy.y - 4, enemy.variant === 'cultivator' ? '#89c979' : '#ff6b9f', enemy.type === 'boss' ? 36 : heavy ? 24 : 10, 95);
+      if (heavy) this.shake = enemy.type === 'boss' ? 8 : 5;
     }
     const local = this.localPlayer();
     const beforeLocal = previous.players.get(this.playerId);
@@ -548,6 +733,7 @@ class FirebugCoop {
     context.save();
     if (this.shake > 0) context.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
     this.drawFloor();
+    this.drawEnvironment();
     this.drawGems();
     this.drawRings();
     const drawables = [
@@ -566,15 +752,21 @@ class FirebugCoop {
       context.fillStyle = `rgba(190,35,55,${this.flash * 0.22})`;
       context.fillRect(0, 0, WIDTH, HEIGHT);
     }
+    if (this.snapshot.weatherFlash > 0) {
+      context.fillStyle = `rgba(210,235,255,${this.snapshot.weatherFlash * 0.18})`;
+      context.fillRect(0, 0, WIDTH, HEIGHT);
+    }
     if (this.playing && this.mouse.active) this.drawCrosshair();
   }
 
   drawFloor() {
     const context = this.context;
-    context.fillStyle = '#0a1218'; context.fillRect(0, 0, WIDTH, HEIGHT);
+    const floors = { standard: '#0a1218', rain: '#080e19', ward: '#091419', garden: '#0a1512' };
+    const grids = { standard: '#14232b', rain: '#181d32', ward: '#143039', garden: '#173026' };
+    context.fillStyle = floors[this.mapId] || floors.standard; context.fillRect(0, 0, WIDTH, HEIGHT);
     const left = this.camera.x - WIDTH / 2;
     const top = this.camera.y - HEIGHT / 2;
-    context.strokeStyle = '#14232b'; context.beginPath();
+    context.strokeStyle = grids[this.mapId] || grids.standard; context.beginPath();
     for (let x = Math.floor(left / 64) * 64; x < left + WIDTH + 64; x += 64) {
       const point = this.worldToScreen(x, 0); context.moveTo(Math.round(point.x) + .5, 0); context.lineTo(Math.round(point.x) + .5, HEIGHT);
     }
@@ -595,6 +787,56 @@ class FirebugCoop {
     context.fillStyle = light; context.fillRect(0, 0, WIDTH, HEIGHT);
   }
 
+  drawEnvironment() {
+    const context = this.context;
+    if (this.mapId === 'garden') {
+      const garden = this.snapshot.garden;
+      const zones = [-150, 150];
+      for (const x of zones) {
+        const active = garden.active && (garden.cycle % 2 === 0 ? x === -150 : x === 150);
+        const warning = garden.time >= 10 && ((garden.cycle + 1) % 2 === 0 ? x === -150 : x === 150);
+        const point = this.worldToScreen(x, 0);
+        context.save(); context.translate(point.x, point.y); context.scale(1, 0.65);
+        context.fillStyle = active ? 'rgba(92,170,105,.12)' : 'rgba(52,91,66,.035)';
+        context.strokeStyle = active ? '#89c979' : warning ? '#f0d88a' : '#294738';
+        context.lineWidth = active ? 2 : 1;
+        context.beginPath(); context.arc(0, 0, 65, 0, TAU); context.fill(); context.stroke();
+        context.restore();
+      }
+    } else if (this.mapId === 'ward') {
+      const ward = this.snapshot.ward;
+      const point = this.worldToScreen(ward.x, ward.y);
+      const light = context.createRadialGradient(point.x, point.y, 8, point.x, point.y, 105);
+      light.addColorStop(0, 'rgba(130,220,232,.12)'); light.addColorStop(1, 'rgba(130,220,232,0)');
+      context.fillStyle = light; context.fillRect(point.x - 110, point.y - 110, 220, 220);
+      context.save(); context.translate(point.x, point.y); context.scale(1, 0.72);
+      context.strokeStyle = '#82dce8'; context.setLineDash([5, 5]); context.beginPath(); context.arc(0, 0, 100, 0, TAU); context.stroke();
+      context.restore(); context.setLineDash([]);
+      if (ward.time >= 9.5) {
+        const next = this.worldToScreen(ward.nextX, ward.nextY);
+        context.strokeStyle = '#f0d88a'; context.beginPath(); context.ellipse(next.x, next.y, 100, 72, 0, 0, TAU); context.stroke();
+      }
+    } else if (this.mapId === 'rain') {
+      context.strokeStyle = 'rgba(150,180,220,.13)';
+      context.beginPath();
+      for (let index = 0; index < 45; index += 1) {
+        const x = (index * 83 + this.demoTime * 115) % (WIDTH + 60) - 30;
+        const y = (index * 47 + this.demoTime * 180) % (HEIGHT + 40) - 20;
+        context.moveTo(x, y); context.lineTo(x - 5, y + 13);
+      }
+      context.stroke();
+      for (const strike of this.snapshot.strikes) {
+        const point = this.worldToScreen(strike.x, strike.y);
+        const pulse = 0.55 + Math.sin(this.demoTime * 18) * 0.25;
+        context.fillStyle = `rgba(255,110,150,${0.08 + pulse * 0.08})`;
+        context.strokeStyle = '#ff8bad'; context.lineWidth = 1.5;
+        context.beginPath(); context.ellipse(point.x, point.y, strike.radius, strike.radius * 0.65, 0, 0, TAU); context.fill(); context.stroke();
+        context.beginPath(); context.moveTo(point.x - 7, point.y); context.lineTo(point.x + 7, point.y); context.moveTo(point.x, point.y - 7); context.lineTo(point.x, point.y + 7); context.stroke();
+      }
+      context.lineWidth = 1;
+    }
+  }
+
   drawPlayer(player) {
     const position = this.position(player);
     const point = this.worldToScreen(position.x, position.y);
@@ -602,6 +844,10 @@ class FirebugCoop {
     context.fillStyle = 'rgba(0,0,0,.38)'; context.beginPath(); context.ellipse(point.x, point.y + 3, 12, 4, 0, 0, TAU); context.fill();
     context.strokeStyle = player.id === this.playerId ? '#c9ff52' : '#ff5eba';
     context.beginPath(); context.ellipse(point.x, point.y + 3, 14, 5, 0, 0, TAU); context.stroke();
+    if (player.barrier > 0) {
+      context.strokeStyle = 'rgba(130,220,232,.65)';
+      context.beginPath(); context.ellipse(point.x, point.y - 17, 18, 25, 0, 0, TAU); context.stroke();
+    }
     const facing = player.id === this.playerId && this.mouse.active
       ? Math.atan2(this.mouse.y - point.y, this.mouse.x - point.x) - Math.PI / 2
       : player.facing;
@@ -628,22 +874,55 @@ class FirebugCoop {
   drawEnemy(enemy) {
     const position = this.position(enemy);
     const point = this.worldToScreen(position.x, position.y);
-    if (point.x < -50 || point.x > WIDTH + 50 || point.y < -70 || point.y > HEIGHT + 40) return;
+    if (point.x < -70 || point.x > WIDTH + 70 || point.y < -90 || point.y > HEIGHT + 50) return;
     const context = this.context;
-    context.fillStyle = 'rgba(0,0,0,.35)'; context.beginPath(); context.ellipse(point.x, point.y + 3, enemy.type === 'elite' ? 15 : 9, 3, 0, 0, TAU); context.fill();
+    const heavy = enemy.type === 'elite' || enemy.type === 'boss';
+    if (enemy.telegraph > 0) {
+      const target = this.worldToScreen(enemy.targetX, enemy.targetY);
+      context.save();
+      context.strokeStyle = enemy.type === 'sniper' ? '#ffb07c' : '#ff557f';
+      context.globalAlpha = 0.45 + Math.sin(this.demoTime * 20) * 0.2;
+      if (enemy.type === 'sniper' || enemy.type === 'elite') {
+        context.setLineDash([5, 4]); context.beginPath(); context.moveTo(point.x, point.y - 4); context.lineTo(target.x, target.y); context.stroke(); context.setLineDash([]);
+      }
+      if (enemy.type === 'bomber') {
+        context.beginPath(); context.ellipse(point.x, point.y, 42, 27, 0, 0, TAU); context.stroke();
+      }
+      context.restore();
+    }
+    if (enemy.healWindup > 0) {
+      context.strokeStyle = '#89c979'; context.beginPath(); context.ellipse(point.x, point.y, 28, 15, 0, 0, TAU); context.stroke();
+    }
+    context.fillStyle = 'rgba(0,0,0,.35)'; context.beginPath(); context.ellipse(point.x, point.y + 3, heavy ? 15 : 9, 3, 0, 0, TAU); context.fill();
     context.save();
     const hitFlash = Math.max(enemy.hitFlash, this.hitFlashes.get(enemy.id) || 0);
-    if (hitFlash > 0) context.filter = `brightness(${1 + hitFlash * 2.5})`;
-    if (enemy.type === 'elite') {
+    let filter = hitFlash > 0 ? `brightness(${1 + hitFlash * 2.5})` : '';
+    if (enemy.type === 'healer') filter += ' hue-rotate(65deg) saturate(1.5)';
+    if (enemy.type === 'membrane') filter += ' hue-rotate(150deg) saturate(1.3)';
+    if (enemy.type === 'bomber') filter += ' hue-rotate(310deg) saturate(1.7)';
+    if (enemy.type === 'sniper') filter += ' hue-rotate(145deg) saturate(1.8)';
+    if (enemy.type === 'splitter' || enemy.type === 'mite' || enemy.variant === 'cultivator') filter += ' hue-rotate(85deg) saturate(1.6)';
+    context.filter = filter.trim() || 'none';
+    if (heavy) {
       const sprite = this.sprites.elite.frame(enemy.facing, Math.floor(enemy.animationTime) % 2);
-      context.drawImage(sprite, Math.round(point.x - 24), Math.round(point.y - 52));
+      const scale = enemy.type === 'boss' ? 1.45 : 1;
+      context.drawImage(sprite, Math.round(point.x - 24 * scale), Math.round(point.y - 52 * scale), 48 * scale, 68 * scale);
     } else {
       const sprite = this.crawlerFrames[Math.floor(enemy.animationTime) % 2];
-      context.drawImage(sprite, Math.round(point.x - 12), Math.round(point.y - 23));
+      const scale = enemy.type === 'splitter' ? 1.35 : enemy.type === 'bomber' ? 1.25 : enemy.type === 'membrane' ? 1.2 : enemy.type === 'strider' ? 0.8 : enemy.type === 'healer' ? 1.05 : enemy.type === 'sniper' ? 0.95 : enemy.type === 'mite' ? 0.55 : 1;
+      context.drawImage(sprite, Math.round(point.x - 12 * scale), Math.round(point.y - 23 * scale), 24 * scale, 24 * scale);
     }
     context.restore();
+    if (enemy.shielded) {
+      context.strokeStyle = '#82dce8'; context.beginPath(); context.ellipse(point.x, point.y - 9, 15, 17, 0, 0, TAU); context.stroke();
+    }
+    const top = point.y - (enemy.type === 'boss' ? 80 : enemy.type === 'elite' ? 53 : 29);
     context.fillStyle = ['#ef856d', '#b9a4f2', '#82dce8', '#89c979', '#f0d88a', '#9a78ba'][enemy.weak];
-    context.fillRect(Math.round(point.x) - 1, Math.round(point.y) - (enemy.type === 'elite' ? 48 : 28), 3, 3);
+    context.fillRect(Math.round(point.x) - 1, Math.round(top), 3, 3);
+    if (heavy) {
+      context.fillStyle = '#251a27'; context.fillRect(point.x - 20, top - 7, 40, 3);
+      context.fillStyle = enemy.variant === 'cultivator' ? '#89c979' : '#ff557f'; context.fillRect(point.x - 20, top - 7, 40 * clamp(enemy.hp / enemy.maxHp, 0, 1), 3);
+    }
   }
 
   drawProjectiles() {
@@ -651,10 +930,13 @@ class FirebugCoop {
     for (const projectile of this.snapshot.projectiles) {
       const position = this.projectileDisplays.get(projectile.id) || projectile;
       const point = this.worldToScreen(position.x, position.y);
-      context.shadowColor = projectile.color; context.shadowBlur = 7;
-      context.strokeStyle = projectile.color; context.globalAlpha = .45;
+      context.shadowColor = projectile.color; context.shadowBlur = projectile.hostile ? 10 : 7;
+      context.strokeStyle = projectile.color; context.globalAlpha = projectile.hostile ? .65 : .45;
       context.beginPath(); context.moveTo(point.x - projectile.vx * .025, point.y - projectile.vy * .025); context.lineTo(point.x, point.y); context.stroke();
-      context.globalAlpha = 1; context.fillStyle = '#eafcfc'; context.fillRect(Math.round(point.x) - 1, Math.round(point.y) - 1, 3, 3);
+      context.globalAlpha = 1; context.fillStyle = projectile.hostile ? projectile.color : '#eafcfc';
+      if (projectile.hostile) {
+        context.beginPath(); context.moveTo(point.x, point.y - 3); context.lineTo(point.x + 3, point.y); context.lineTo(point.x, point.y + 3); context.lineTo(point.x - 3, point.y); context.closePath(); context.fill();
+      } else context.fillRect(Math.round(point.x) - 1, Math.round(point.y) - 1, 3, 3);
     }
     context.shadowBlur = 0;
   }

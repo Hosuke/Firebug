@@ -7,7 +7,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/health') {
-      return Response.json({ ok: true, service: 'firebug-coop' });
+      return Response.json({ ok: true, service: 'firebug-coop', version: '0.8.0' });
     }
     const match = url.pathname.match(ROOM_PATH);
     if (!match) return new Response('Not found', { status: 404 });
@@ -35,11 +35,13 @@ export class FirebugRoom extends DurableObject {
 
   async fetch(request) {
     if (this.sessions.size >= 2) return new Response('Room is full', { status: 403 });
+    if (['playing', 'upgrade'].includes(this.simulation?.status)) return new Response('Room already started', { status: 409 });
     const url = new URL(request.url);
     const name = String(url.searchParams.get('name') || '训练者').replace(/[<>]/g, '').trim().slice(0, 12) || '训练者';
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    const slot = this.sessions.size;
+    const occupied = new Set([...this.sessions.values()].map((session) => session.slot));
+    const slot = [0, 1].find((value) => !occupied.has(value));
     const session = {
       id: crypto.randomUUID(),
       name,
@@ -68,8 +70,13 @@ export class FirebugRoom extends DurableObject {
       this.simulation.setInput(session.id, message.input);
     } else if (message.type === 'skill' && this.simulation) {
       this.simulation.queueSkill(session.id, message.skill);
+    } else if (message.type === 'choose' && this.simulation) {
+      this.simulation.chooseUpgrade(session.id, message.index);
+    } else if (message.type === 'map' && session.slot === 0 && !['playing', 'upgrade'].includes(this.simulation?.status)) {
+      this.mapId = ['standard', 'rain', 'ward', 'garden'].includes(message.mapId) ? message.mapId : 'standard';
+      this.broadcastLobby();
     } else if (message.type === 'start' && session.slot === 0 && this.sessions.size === 2) {
-      if (!this.simulation || this.simulation.status !== 'playing') this.startSimulation();
+      if (!this.simulation || !['playing', 'upgrade'].includes(this.simulation.status)) this.startSimulation();
     } else if (message.type === 'ping') {
       this.send(socket, { type: 'pong', time: Date.now() });
     }
@@ -80,14 +87,7 @@ export class FirebugRoom extends DurableObject {
     if (!session) return;
     this.sessions.delete(socket);
     if (this.simulation) {
-      this.simulation.setInput(session.id, {});
-      const player = this.simulation.player(session.id);
-      if (player && this.simulation.status === 'playing') {
-        player.dead = true;
-        player.downed = false;
-        player.hp = 0;
-        this.simulation.events.push({ type: 'disconnect', text: `${player.name} 已断开连接` });
-      }
+      this.simulation.disconnect(session.id);
       this.broadcastSnapshot();
     }
     if (this.sessions.size === 0) {
@@ -102,7 +102,7 @@ export class FirebugRoom extends DurableObject {
 
   startSimulation() {
     const players = [...this.sessions.values()].sort((a, b) => a.slot - b.slot);
-    this.simulation = new CoopSimulation(players, Date.now());
+    this.simulation = new CoopSimulation(players, Date.now(), this.mapId || 'standard');
     this.tick = 0;
     this.lastSnapshot = null;
     clearTimeout(this.idleTimer);
@@ -113,8 +113,8 @@ export class FirebugRoom extends DurableObject {
       if (!this.simulation) return;
       this.simulation.step(1 / 20);
       this.tick += 1;
-      if (this.tick % 2 === 0 || this.simulation.status !== 'playing') this.broadcastSnapshot();
-      if (this.simulation.status !== 'playing') {
+      if (this.tick % 2 === 0 || !['playing', 'upgrade'].includes(this.simulation.status)) this.broadcastSnapshot();
+      if (!['playing', 'upgrade'].includes(this.simulation.status)) {
         this.stopLoop();
         this.armIdleTimeout();
       }
@@ -137,6 +137,7 @@ export class FirebugRoom extends DurableObject {
   broadcastLobby() {
     this.broadcast({
       type: 'lobby',
+      mapId: this.mapId || 'standard',
       players: [...this.sessions.values()].map((session) => ({
         id: session.id, name: session.name, slot: session.slot, character: session.character
       }))
@@ -170,12 +171,14 @@ function matchRoom(pathname) {
 function diffSnapshots(previous, current) {
   const previousEnemies = new Map(previous.enemies.map((enemy) => [enemy.id, enemy]));
   const currentEnemies = new Map(current.enemies.map((enemy) => [enemy.id, enemy]));
+  const previousPlayers = new Map(previous.players.map((player) => [player.id, player]));
   const previousProjectiles = new Set(previous.projectiles.map((projectile) => projectile.id));
   const currentProjectiles = new Set(current.projectiles.map((projectile) => projectile.id));
   const previousRings = new Set(previous.rings.map((ring) => ring.id));
   return {
     type: 'delta',
     status: current.status,
+    mapId: current.mapId,
     time: current.time,
     wave: current.wave,
     waveTimer: current.waveTimer,
@@ -184,22 +187,37 @@ function diffSnapshots(previous, current) {
     nextXp: current.nextXp,
     kills: current.kills,
     gold: current.gold,
-    players: current.players.map((player) => ({
-      id: player.id, x: player.x, y: player.y, hp: player.hp, maxHp: player.maxHp,
-      facing: player.facing, moving: player.moving, downed: player.downed, dead: player.dead,
-      bleedout: player.bleedout, rescue: player.rescue, overdrive: player.overdrive,
-      dualCooldown: player.dualCooldown, flameCooldown: player.flameCooldown
-    })),
+    players: current.players.map((player) => {
+      const before = previousPlayers.get(player.id);
+      return {
+        id: player.id, x: player.x, y: player.y, hp: player.hp, maxHp: player.maxHp, speed: player.speed,
+        barrier: player.barrier, barrierMax: player.barrierMax, pollution: player.pollution,
+        cooldownRate: player.cooldownRate, upgradeCount: player.upgradeCount,
+        ...(before?.upgradeCount !== player.upgradeCount ? { upgradeNames: player.upgradeNames } : {}),
+        facing: player.facing, moving: player.moving, downed: player.downed, dead: player.dead,
+        bleedout: player.bleedout, rescue: player.rescue, overdrive: player.overdrive,
+        dualCooldown: player.dualCooldown, flameCooldown: player.flameCooldown
+      };
+    }),
     enemiesAdded: current.enemies.filter((enemy) => !previousEnemies.has(enemy.id)),
     enemiesUpdated: current.enemies.filter((enemy) => {
       const before = previousEnemies.get(enemy.id);
-      return before && (before.x !== enemy.x || before.y !== enemy.y || before.hp !== enemy.hp || before.facing !== enemy.facing);
-    }).map((enemy) => ({ id: enemy.id, x: enemy.x, y: enemy.y, hp: enemy.hp, facing: enemy.facing })),
+      return before && (before.x !== enemy.x || before.y !== enemy.y || before.hp !== enemy.hp || before.facing !== enemy.facing || before.telegraph !== enemy.telegraph || before.shielded !== enemy.shielded || before.phase !== enemy.phase);
+    }).map((enemy) => ({
+      id: enemy.id, x: enemy.x, y: enemy.y, hp: enemy.hp, facing: enemy.facing,
+      telegraph: enemy.telegraph, maxTelegraph: enemy.maxTelegraph, targetX: enemy.targetX, targetY: enemy.targetY,
+      phase: enemy.phase, shielded: enemy.shielded, healWindup: enemy.healWindup
+    })),
     enemiesRemoved: previous.enemies.filter((enemy) => !currentEnemies.has(enemy.id)).map((enemy) => enemy.id),
     projectilesAdded: current.projectiles.filter((projectile) => !previousProjectiles.has(projectile.id)),
     projectilesRemoved: previous.projectiles.filter((projectile) => !currentProjectiles.has(projectile.id)),
     gems: current.gems.map((gem) => ({ id: gem.id, x: gem.x, y: gem.y, value: gem.value })),
     ringsAdded: current.rings.filter((ring) => !previousRings.has(ring.id)),
+    strikes: current.strikes,
+    ward: current.ward,
+    garden: current.garden,
+    weatherFlash: current.weatherFlash,
+    draft: current.draft,
     events: current.events
   };
 }
