@@ -8,10 +8,10 @@ export const COOP_CONSTANTS = Object.freeze({
 });
 
 export const COOP_MAPS = Object.freeze({
-  standard: { id: 'standard', name: '标准训练场', english: 'STANDARD PROGRAM', description: '无环境干扰，专注协同走位与构筑。', color: '#82dce8' },
-  rain: { id: 'rain', name: '雨夜观测站', english: 'RAIN OBSERVATORY', description: '落雷同时伤害双方与怪物，预警 1.25 秒。', color: '#b9a4f2' },
-  ward: { id: 'ward', name: '零号病栋', english: 'WARD ZERO', description: '跟随消毒灯区，避免污染并减速灯内怪物。', color: '#82dce8' },
-  garden: { id: 'garden', name: '沉默温室', english: 'SILENT CONSERVATORY', description: '活跃培养区回复双方，也强化普通怪物。', color: '#89c979' }
+  standard: { id: 'standard', name: '标准训练场', english: 'STANDARD PROGRAM', description: '高亮节点停留 1.2 秒完成同步，获得 6 秒减伤与加速；双方独立充能。', color: '#82dce8' },
+  rain: { id: 'rain', name: '雨夜观测站', english: 'RAIN OBSERVATORY', description: '避雷塔免疫落雷；积水导电追加伤害并短路怪物。', color: '#b9a4f2' },
+  ward: { id: 'ward', name: '零号病栋', english: 'WARD ZERO', description: '跟随消毒灯区；隔离力场挡弹不挡人，可用于断开远程火力。', color: '#82dce8' },
+  garden: { id: 'garden', name: '沉默温室', english: 'SILENT CONSERVATORY', description: '培养区回复双方也强化怪物；藤蔓带减速普通怪，玩家略微减速。', color: '#89c979' }
 });
 
 const TAU = Math.PI * 2;
@@ -19,6 +19,11 @@ const ELEMENT_COLORS = ['#ef856d', '#b9a4f2', '#82dce8', '#89c979', '#f0d88a', '
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const activeStatus = (status) => status === 'playing' || status === 'upgrade';
+const RELAY_NODES = [{ x: -220, y: -80 }, { x: 220, y: -80 }, { x: 0, y: 190 }];
+const RAIN_PYLONS = [{ x: -270, y: -150 }, { x: 270, y: -150 }, { x: 0, y: 245 }];
+const RAIN_POOLS = [{ x: -170, y: 80, radius: 64 }, { x: 170, y: 80, radius: 64 }, { x: 0, y: -215, radius: 58 }];
+const WARD_COVERS = [{ x: -230, y: -120 }, { x: 230, y: -120 }, { x: -230, y: 155 }, { x: 230, y: 155 }];
+const GARDEN_VINES = [{ x: 0, y: -145, radius: 92 }, { x: 0, y: 150, radius: 92 }];
 
 const CHARACTER_STATS = {
   firebug: { name: '火虫', title: '原初训练者', hp: 150, attack: 12, speed: 92, interval: 0.48, element: 0, dual: '双枪', flame: '焰爆', dualCooldown: 10, flameCooldown: 9, flameRadius: 94 },
@@ -53,8 +58,9 @@ export class CoopSimulation {
     this.processingBlast = false;
     this.weatherTimer = 8;
     this.weatherFlash = 0;
-    this.ward = { x: 0, y: 0, nextX: 120, nextY: 0, time: 0 };
+    this.ward = { x: 0, y: 0, nextX: 240, nextY: 0, time: 0 };
     this.garden = { time: 0, cycle: 0, active: true };
+    this.relay = { time: 0, index: 0, charge: [0, 0], claimed: [false, false] };
     this.spawnEnemy('normal');
     this.spawnEnemy('normal');
   }
@@ -108,6 +114,7 @@ export class CoopSimulation {
       queuedFlame: false,
       invulnerable: 0,
       overdrive: 0,
+      relayGuard: 0,
       passiveUsed: false,
       reviveChance: 0.5,
       downed: false,
@@ -234,6 +241,7 @@ export class CoopSimulation {
     for (const player of this.players) {
       player.invulnerable = Math.max(0, player.invulnerable - dt);
       player.overdrive = Math.max(0, player.overdrive - dt);
+      player.relayGuard = Math.max(0, player.relayGuard - dt);
       player.dualCooldown = Math.max(0, player.dualCooldown - dt);
       player.flameCooldown = Math.max(0, player.flameCooldown - dt);
       player.pollutionGrace = Math.max(0, player.pollutionGrace - dt);
@@ -253,8 +261,9 @@ export class CoopSimulation {
       if (player.moving) {
         const length = Math.hypot(dx, dy);
         const magnitude = Math.min(1, length);
-        player.x = clamp(player.x + dx / length * player.speed * magnitude * dt, -COOP_CONSTANTS.arena, COOP_CONSTANTS.arena);
-        player.y = clamp(player.y + dy / length * player.speed * magnitude * dt, -COOP_CONSTANTS.arena, COOP_CONSTANTS.arena);
+        const terrainSpeed = player.relayGuard > 0 ? 1.15 : this.inGardenVines(player) ? 0.88 : 1;
+        player.x = clamp(player.x + dx / length * player.speed * terrainSpeed * magnitude * dt, -COOP_CONSTANTS.arena, COOP_CONSTANTS.arena);
+        player.y = clamp(player.y + dy / length * player.speed * terrainSpeed * magnitude * dt, -COOP_CONSTANTS.arena, COOP_CONSTANTS.arena);
         player.animationTime += dt * 9;
       }
       player.facing = player.input.aim - Math.PI / 2;
@@ -507,7 +516,9 @@ export class CoopSimulation {
       const gardenZone = this.activeGardenZone();
       const inGardenZone = !heavy && gardenZone && distance(enemy, gardenZone) < gardenZone.radius;
       const inWardZone = this.mapId === 'ward' && distance(enemy, this.ward) < 100;
-      const enemySpeed = enemy.speed * (inWardZone ? 0.85 : 1) * (inGardenZone ? 1.25 : 1);
+      const inVines = !heavy && this.inGardenVines(enemy);
+      enemy.terrainSlow = Math.max(0, (enemy.terrainSlow || 0) - dt);
+      const enemySpeed = enemy.speed * (enemy.terrainSlow > 0 ? 0.55 : 1) * (inWardZone ? 0.85 : 1) * (inGardenZone ? 1.25 : 1) * (inVines ? 0.62 : 1);
       if (inGardenZone) enemy.hp = Math.min(enemy.maxHp, enemy.hp + enemy.maxHp * 0.015 * dt);
       enemy.animationTime += dt * (heavy ? 4 : 7);
       enemy.attackTimer -= dt;
@@ -733,6 +744,11 @@ export class CoopSimulation {
       projectile.life -= dt;
       if (projectile.life <= 0) continue;
       if (projectile.hostile) {
+        if (this.inWardCover(projectile)) {
+          projectile.life = 0;
+          this.rings.push({ id: this.nextId++, x: projectile.x, y: projectile.y, radius: 3, maxRadius: 18, life: 0.22, color: '#82dce8' });
+          continue;
+        }
         for (const player of this.players) {
           if (player.dead || player.downed || projectile.hit.includes(player.id)) continue;
           if (distance(projectile, player) <= projectile.radius + player.radius) {
@@ -799,7 +815,7 @@ export class CoopSimulation {
     if (player.invulnerable > 0 || player.downed || player.dead) return;
     const partner = this.players.find((candidate) => candidate.id !== player.id && !candidate.dead && !candidate.downed);
     const bond = partner && distance(player, partner) <= 90 ? Math.min(0.24, player.bondLevel * 0.08) : 0;
-    let damage = Math.max(1, Math.round(amount * (1 - bond)));
+    let damage = Math.max(1, Math.round(amount * (1 - bond) * (player.relayGuard > 0 ? 0.8 : 1)));
     if (player.barrier > 0) {
       const absorbed = Math.min(player.barrier, damage);
       player.barrier -= absorbed;
@@ -945,12 +961,45 @@ export class CoopSimulation {
     ];
   }
 
+  inGardenVines(entity) {
+    return this.mapId === 'garden' && GARDEN_VINES.some((patch) => distance(entity, patch) <= patch.radius);
+  }
+
+  inWardCover(entity) {
+    return this.mapId === 'ward' && WARD_COVERS.some((cover) => distance(entity, cover) <= 28);
+  }
+
+  inRainPylon(entity) {
+    return this.mapId === 'rain' && RAIN_PYLONS.some((pylon) => distance(entity, pylon) <= 46);
+  }
+
   activeGardenZone() {
     if (this.mapId !== 'garden' || !this.garden.active) return null;
     return { x: this.garden.cycle % 2 === 0 ? -150 : 150, y: 0, radius: 65 };
   }
 
   updateEnvironment(dt) {
+    if (this.mapId === 'standard') {
+      this.relay.time += dt;
+      if (this.relay.time >= 12) {
+        this.relay.time -= 12;
+        this.relay.index = (this.relay.index + 1) % RELAY_NODES.length;
+        this.relay.charge = [0, 0];
+        this.relay.claimed = [false, false];
+        this.events.push({ type: 'terrain', text: `同步节点 0${this.relay.index + 1} 已上线` });
+      }
+      const node = RELAY_NODES[this.relay.index];
+      this.players.forEach((player, index) => {
+        if (player.dead || player.downed || this.relay.claimed[index]) return;
+        this.relay.charge[index] = clamp(this.relay.charge[index] + (distance(player, node) <= 34 ? dt : -dt * 0.65), 0, 1.2);
+        if (this.relay.charge[index] < 1.2) return;
+        this.relay.claimed[index] = true;
+        player.relayGuard = 6;
+        this.rings.push({ id: this.nextId++, x: node.x, y: node.y, radius: 12, maxRadius: 95, life: 0.65, color: '#c9ff52' });
+        for (const enemy of this.enemies) if (!enemy.dead && distance(enemy, node) <= 95 + enemy.radius) this.damageEnemy(enemy, 60, null, null, 'environment');
+        this.events.push({ type: 'terrain', text: `${player.name} 完成同步 · 6 秒防护` });
+      });
+    }
     if (this.mapId === 'garden') {
       this.garden.time += dt;
       if (this.garden.time >= 12) {
@@ -971,9 +1020,13 @@ export class CoopSimulation {
         this.ward.time = 0;
         this.ward.x = this.ward.nextX;
         this.ward.y = this.ward.nextY;
-        const angle = this.random() * TAU;
-        this.ward.nextX = clamp(this.ward.x + Math.cos(angle) * 170, -320, 320);
-        this.ward.nextY = clamp(this.ward.y + Math.sin(angle) * 170, -320, 320);
+        const stations = [-240, 0, 240];
+        const xIndex = stations.indexOf(this.ward.x);
+        const yIndex = stations.indexOf(this.ward.y);
+        const candidates = [[xIndex - 1, yIndex], [xIndex + 1, yIndex], [xIndex, yIndex - 1], [xIndex, yIndex + 1]].filter(([x, y]) => stations[x] !== undefined && stations[y] !== undefined);
+        const [nextX, nextY] = candidates[Math.floor(this.random() * candidates.length)];
+        this.ward.nextX = stations[nextX];
+        this.ward.nextY = stations[nextY];
       }
       for (const player of this.players) {
         if (player.dead || player.downed) continue;
@@ -997,15 +1050,30 @@ export class CoopSimulation {
       }
     }
     for (const strike of this.strikes) {
+      if (strike.resolved) {
+        strike.life -= dt;
+        continue;
+      }
       strike.time -= dt;
       if (strike.time > 0) continue;
       strike.resolved = true;
+      strike.life = 0.24;
+      strike.arcs = [];
       this.weatherFlash = 0.65;
       this.rings.push({ id: this.nextId++, x: strike.x, y: strike.y, radius: 8, maxRadius: 65, life: 0.5, color: '#d7e8ff' });
-      for (const player of this.players) if (!player.dead && !player.downed && distance(player, strike) <= strike.radius + player.radius) this.hurtPlayer(player, 24);
+      for (const player of this.players) if (!player.dead && !player.downed && !this.inRainPylon(player) && distance(player, strike) <= strike.radius + player.radius) this.hurtPlayer(player, 24);
       for (const enemy of this.enemies) if (!enemy.dead && distance(enemy, strike) <= strike.radius + enemy.radius) this.damageEnemy(enemy, 90, null, null, 'environment');
+      for (const pool of RAIN_POOLS) {
+        if (distance(strike, pool) > strike.radius + pool.radius) continue;
+        strike.arcs.push({ x: pool.x, y: pool.y });
+        for (const enemy of this.enemies) {
+          if (enemy.dead || distance(enemy, pool) > pool.radius + enemy.radius) continue;
+          enemy.terrainSlow = 1.5;
+          this.damageEnemy(enemy, 45, null, null, 'environment');
+        }
+      }
     }
-    this.strikes = this.strikes.filter((strike) => !strike.resolved);
+    this.strikes = this.strikes.filter((strike) => !strike.resolved || strike.life > 0);
   }
 
   snapshot() {
@@ -1030,7 +1098,7 @@ export class CoopSimulation {
         cooldownRate: player.cooldownRate, upgradeCount: player.upgradeCount, upgradeNames: [...player.upgradeNames],
         facing: player.facing, moving: player.moving, animationTime: player.animationTime,
         downed: player.downed, dead: player.dead, bleedout: player.bleedout, rescue: player.rescue,
-        overdrive: player.overdrive, dualCooldown: player.dualCooldown, flameCooldown: player.flameCooldown,
+        overdrive: player.overdrive, relayGuard: player.relayGuard, dualCooldown: player.dualCooldown, flameCooldown: player.flameCooldown,
         kills: player.kills
       })),
       enemies: this.enemies.filter((enemy) => !enemy.dead).map((enemy) => ({
@@ -1048,6 +1116,7 @@ export class CoopSimulation {
       strikes: this.strikes.map((strike) => ({ ...strike })),
       ward: { ...this.ward },
       garden: { ...this.garden },
+      relay: { ...this.relay, charge: [...this.relay.charge], claimed: [...this.relay.claimed] },
       weatherFlash: this.weatherFlash,
       draft: this.draft ? { level: this.draft.level, choices: this.draft.choices, picks: { ...this.draft.picks } } : null,
       events: this.events.splice(0)

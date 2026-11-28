@@ -1,4 +1,5 @@
-import { COOP_MAPS } from './shared/coop-core.js';
+import { COOP_MAPS } from './shared/coop-core.js?v=0.10.0';
+import './maps.js?v=0.10.0';
 
 const WIDTH = 640;
 const HEIGHT = 360;
@@ -78,6 +79,7 @@ class FirebugCoop {
     this.eventTimer = null;
     this.toastTimer = null;
     this.decor = this.createDecor();
+    this.terrainRenderer = new FirebugTerrain(WIDTH, HEIGHT, 780);
     const override = new URLSearchParams(location.search).get('worker');
     this.workerBases = override ? [override] : this.defaultWorkerBases();
     this.workerBase = this.workerBases[0];
@@ -357,7 +359,7 @@ class FirebugCoop {
   applyDelta(delta) {
     const state = this.snapshot;
     if (!state) return;
-    for (const key of ['status', 'mapId', 'time', 'wave', 'waveTimer', 'level', 'xp', 'nextXp', 'kills', 'gold', 'ward', 'garden', 'weatherFlash', 'draft']) state[key] = delta[key];
+    for (const key of ['status', 'mapId', 'time', 'wave', 'waveTimer', 'level', 'xp', 'nextXp', 'kills', 'gold', 'ward', 'garden', 'relay', 'weatherFlash', 'draft']) state[key] = delta[key];
     const players = new Map(state.players.map((player) => [player.id, player]));
     for (const update of delta.players) {
       if (players.has(update.id)) Object.assign(players.get(update.id), update);
@@ -562,11 +564,11 @@ class FirebugCoop {
     }
     const mapStatus = $('coop-map-status');
     mapStatus.className = `coop-map-status ${this.mapId}`;
-    if (this.mapId === 'rain') mapStatus.textContent = snapshot.strikes.length ? `落雷预警 · ${snapshot.strikes.length} 个标记` : '雷暴充能中';
-    else if (this.mapId === 'ward') mapStatus.textContent = `污染 ${Math.round(local.pollution || 0)}% · 灯区内净化`;
-    else if (this.mapId === 'garden') mapStatus.textContent = snapshot.garden.active ? '培养区活跃 · 回复 4/s' : `培养区休眠 · ${Math.ceil(12 - snapshot.garden.time)}s`;
-    else mapStatus.textContent = '';
-    mapStatus.classList.toggle('hidden', this.mapId === 'standard');
+    if (this.mapId === 'rain') mapStatus.textContent = this.inRainPylon(local) ? '避雷塔保护中 · 免疫落雷' : snapshot.strikes.some((strike) => !strike.resolved) ? `落雷预警 · ${snapshot.strikes.filter((strike) => !strike.resolved).length} 个标记` : '雷暴充能中 · 积水可导电';
+    else if (this.mapId === 'ward') mapStatus.textContent = `污染 ${Math.round(local.pollution || 0)}% · 力场挡弹不挡人`;
+    else if (this.mapId === 'garden') mapStatus.textContent = snapshot.garden.active ? '培养区活跃 · 回复 4/s · 藤蔓减速' : `培养区休眠 · ${Math.ceil(12 - snapshot.garden.time)}s`;
+    else mapStatus.textContent = local.relayGuard > 0 ? `同步防护 ${local.relayGuard.toFixed(1)}s` : `节点 0${(snapshot.relay?.index || 0) + 1} · 充能 ${Math.round((snapshot.relay?.charge?.[this.slot] || 0) / 1.2 * 100)}%`;
+    mapStatus.classList.remove('hidden');
     $('network-readout').textContent = `20 HZ SIM · 10 HZ DELTA · ${snapshot.enemies.length} HOSTILES · ${this.ping === null ? '--' : this.ping + ' MS'}`;
     $('player-panels').innerHTML = snapshot.players.map((player) => `
       <div class="coop-player-panel ${player.character === 'waterbug' ? 'water' : ''} ${player.downed ? 'downed' : ''}">
@@ -684,7 +686,7 @@ class FirebugCoop {
     if (!dx && !dy) return;
     const length = Math.hypot(dx, dy);
     const magnitude = Math.min(1, length);
-    const speed = local.speed || (local.character === 'waterbug' ? 103 : 92);
+    const speed = (local.speed || (local.character === 'waterbug' ? 103 : 92)) * (local.relayGuard > 0 ? 1.15 : this.inGardenVines(local) ? 0.88 : 1);
     this.prediction.x = clamp(this.prediction.x + dx / length * speed * magnitude * dt, -780, 780);
     this.prediction.y = clamp(this.prediction.y + dy / length * speed * magnitude * dt, -780, 780);
   }
@@ -745,6 +747,14 @@ class FirebugCoop {
   }
   worldToScreen(x, y) { return { x: x - this.camera.x + WIDTH / 2, y: y - this.camera.y + HEIGHT / 2 }; }
 
+  inRainPylon(player) {
+    return this.mapId === 'rain' && FIREBUG_MAPS.rain.pylons.some((pylon) => Math.hypot(player.x - pylon.x, player.y - pylon.y) <= 46);
+  }
+
+  inGardenVines(player) {
+    return this.mapId === 'garden' && FIREBUG_MAPS.garden.vines.some((patch) => Math.hypot(player.x - patch.x, player.y - patch.y) <= patch.radius);
+  }
+
   render() {
     const context = this.context;
     context.imageSmoothingEnabled = false;
@@ -752,6 +762,7 @@ class FirebugCoop {
     if (!this.snapshot) {
       this.camera.x = 0; this.camera.y = 0;
       this.drawFloor();
+      this.terrainRenderer.drawDynamics(this.context, this.mapId, this.camera, this.demoTime, {});
       const fire = this.sprites.firebug.frame(this.demoTime * 0.3, 0);
       const water = this.sprites.waterbug.frame(-this.demoTime * 0.3, 0);
       context.save();
@@ -766,6 +777,7 @@ class FirebugCoop {
     context.save();
     if (this.shake > 0) context.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake);
     this.drawFloor();
+    this.terrainRenderer.drawDynamics(this.context, this.mapId, this.camera, this.demoTime, this.snapshot);
     this.drawEnvironment();
     this.drawGems();
     this.drawRings();
@@ -778,6 +790,7 @@ class FirebugCoop {
       if (item.kind === 'enemy') this.drawEnemy(item.value);
       else this.drawPlayer(item.value);
     }
+    this.terrainRenderer.drawOutlines(this.context, this.mapId, this.camera, this.demoTime, this.snapshot);
     this.drawProjectiles();
     this.drawCombatEffects();
     context.restore();
@@ -793,31 +806,7 @@ class FirebugCoop {
   }
 
   drawFloor() {
-    const context = this.context;
-    const floors = { standard: '#0a1218', rain: '#080e19', ward: '#091419', garden: '#0a1512' };
-    const grids = { standard: '#14232b', rain: '#181d32', ward: '#143039', garden: '#173026' };
-    context.fillStyle = floors[this.mapId] || floors.standard; context.fillRect(0, 0, WIDTH, HEIGHT);
-    const left = this.camera.x - WIDTH / 2;
-    const top = this.camera.y - HEIGHT / 2;
-    context.strokeStyle = grids[this.mapId] || grids.standard; context.beginPath();
-    for (let x = Math.floor(left / 64) * 64; x < left + WIDTH + 64; x += 64) {
-      const point = this.worldToScreen(x, 0); context.moveTo(Math.round(point.x) + .5, 0); context.lineTo(Math.round(point.x) + .5, HEIGHT);
-    }
-    for (let y = Math.floor(top / 64) * 64; y < top + HEIGHT + 64; y += 64) {
-      const point = this.worldToScreen(0, y); context.moveTo(0, Math.round(point.y) + .5); context.lineTo(WIDTH, Math.round(point.y) + .5);
-    }
-    context.stroke();
-    for (const item of this.decor) {
-      const point = this.worldToScreen(item.x, item.y);
-      if (point.x < -30 || point.x > WIDTH + 30 || point.y < -30 || point.y > HEIGHT + 30) continue;
-      context.strokeStyle = '#192b32'; context.strokeRect(Math.round(point.x), Math.round(point.y), item.size * 2, item.size);
-    }
-    const center = this.worldToScreen(0, 0);
-    context.save(); context.translate(center.x, center.y); context.scale(1, .6);
-    context.strokeStyle = 'rgba(201,255,82,.12)'; context.beginPath(); context.arc(0, 0, 72, 0, TAU); context.stroke(); context.restore();
-    const light = context.createRadialGradient(WIDTH / 2, HEIGHT / 2, 30, WIDTH / 2, HEIGHT / 2, 260);
-    light.addColorStop(0, 'rgba(71,123,132,.055)'); light.addColorStop(1, 'rgba(0,0,0,.16)');
-    context.fillStyle = light; context.fillRect(0, 0, WIDTH, HEIGHT);
+    this.terrainRenderer.drawFloor(this.context, this.mapId, this.camera, this.demoTime);
   }
 
   drawEnvironment() {
@@ -829,11 +818,11 @@ class FirebugCoop {
         const active = garden.active && (garden.cycle % 2 === 0 ? x === -150 : x === 150);
         const warning = garden.time >= 10 && ((garden.cycle + 1) % 2 === 0 ? x === -150 : x === 150);
         const point = this.worldToScreen(x, 0);
-        context.save(); context.translate(point.x, point.y); context.scale(1, 0.65);
+        context.save();
         context.fillStyle = active ? 'rgba(92,170,105,.12)' : 'rgba(52,91,66,.035)';
         context.strokeStyle = active ? '#89c979' : warning ? '#f0d88a' : '#294738';
         context.lineWidth = active ? 2 : 1;
-        context.beginPath(); context.arc(0, 0, 65, 0, TAU); context.fill(); context.stroke();
+        context.beginPath(); context.arc(point.x, point.y, 65, 0, TAU); context.fill(); context.stroke();
         context.restore();
       }
     } else if (this.mapId === 'ward') {
@@ -842,12 +831,12 @@ class FirebugCoop {
       const light = context.createRadialGradient(point.x, point.y, 8, point.x, point.y, 105);
       light.addColorStop(0, 'rgba(130,220,232,.12)'); light.addColorStop(1, 'rgba(130,220,232,0)');
       context.fillStyle = light; context.fillRect(point.x - 110, point.y - 110, 220, 220);
-      context.save(); context.translate(point.x, point.y); context.scale(1, 0.72);
-      context.strokeStyle = '#82dce8'; context.setLineDash([5, 5]); context.beginPath(); context.arc(0, 0, 100, 0, TAU); context.stroke();
+      context.save();
+      context.strokeStyle = '#82dce8'; context.setLineDash([5, 5]); context.beginPath(); context.arc(point.x, point.y, 100, 0, TAU); context.stroke();
       context.restore(); context.setLineDash([]);
       if (ward.time >= 9.5) {
         const next = this.worldToScreen(ward.nextX, ward.nextY);
-        context.strokeStyle = '#f0d88a'; context.beginPath(); context.ellipse(next.x, next.y, 100, 72, 0, 0, TAU); context.stroke();
+        context.strokeStyle = '#f0d88a'; context.beginPath(); context.arc(next.x, next.y, 100, 0, TAU); context.stroke();
       }
     } else if (this.mapId === 'rain') {
       context.strokeStyle = 'rgba(150,180,220,.13)';
@@ -860,10 +849,21 @@ class FirebugCoop {
       context.stroke();
       for (const strike of this.snapshot.strikes) {
         const point = this.worldToScreen(strike.x, strike.y);
+        if (strike.resolved) {
+          context.save();
+          context.strokeStyle = '#f4e7a9'; context.shadowColor = '#d9f7ff'; context.shadowBlur = 12; context.lineWidth = 3;
+          context.beginPath(); context.moveTo(point.x - 8, point.y - 145); context.lineTo(point.x + 5, point.y - 92); context.lineTo(point.x - 4, point.y - 47); context.lineTo(point.x, point.y); context.stroke();
+          for (const arc of strike.arcs || []) {
+            const pool = this.worldToScreen(arc.x, arc.y);
+            context.strokeStyle = '#b9a4f2'; context.lineWidth = 2; context.beginPath(); context.moveTo(point.x, point.y); context.lineTo((point.x + pool.x) / 2 + 8, (point.y + pool.y) / 2 - 10); context.lineTo(pool.x, pool.y); context.stroke();
+          }
+          context.restore();
+          continue;
+        }
         const pulse = 0.55 + Math.sin(this.demoTime * 18) * 0.25;
         context.fillStyle = `rgba(255,110,150,${0.08 + pulse * 0.08})`;
         context.strokeStyle = '#ff8bad'; context.lineWidth = 1.5;
-        context.beginPath(); context.ellipse(point.x, point.y, strike.radius, strike.radius * 0.65, 0, 0, TAU); context.fill(); context.stroke();
+        context.beginPath(); context.arc(point.x, point.y, strike.radius, 0, TAU); context.fill(); context.stroke();
         context.beginPath(); context.moveTo(point.x - 7, point.y); context.lineTo(point.x + 7, point.y); context.moveTo(point.x, point.y - 7); context.lineTo(point.x, point.y + 7); context.stroke();
       }
       context.lineWidth = 1;

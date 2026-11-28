@@ -15,10 +15,10 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23080d12'/%3E%3Cpath d='M7 7h18v5H12v4h10v5H12v4H7z' fill='%23c9ff52'/%3E%3C/svg%3E">
   <title>火虫 Firebug · 等级训练场</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=0.10.0">
   <script src="sprite-stack.js" defer></script>
   <script src="characters.js" defer></script>
-  <script src="maps.js" defer></script>
+  <script src="maps.js?v=0.10.0" defer></script>
   <script src="card-data.js" defer></script>
   <script src="world-data.js" defer></script>
   <script src="card-system.js" defer></script>
@@ -27,7 +27,7 @@
   <script src="training-data.js" defer></script>
   <script src="live-data.js" defer></script>
   <script src="live-systems.js" defer></script>
-  <script src="game.js" defer></script>
+  <script src="game.js?v=0.10.0" defer></script>
 </head>
 <body>
   <main id="app">
@@ -55,6 +55,7 @@
 
       <div id="ward-hud" class="ward-hud hidden"><div><span>污染</span><strong id="pollution-value">0%</strong></div><div class="pollution-track"><span id="pollution-fill"></span></div><small>保持在消毒灯区内</small></div>
       <div id="garden-hud" class="garden-hud hidden"><span>培养区轮换</span><strong id="garden-status">休眠</strong><small>回复玩家 · 同时强化普通怪</small></div>
+      <div id="terrain-hud" class="terrain-hud hidden"><span id="terrain-title">地形协议</span><strong id="terrain-status">待机</strong><small id="terrain-note">利用地形提高生存率</small></div>
       <div id="elite-hud" class="elite-hud hidden">
         <div><span>精英反应</span><strong id="elite-name">畸变监视者</strong></div>
         <div class="elite-track"><span id="elite-health"></span></div>
@@ -107,7 +108,7 @@
           <div class="eyebrow"><span></span>ORIGINAL TRAINER / 00</div>
           <h1>火虫<br><em class="english-title">FIREBUG</em></h1>
           <p>等级训练场 / TRAINING PROGRAM<br>在逐步失控的波次中留下数据。死亡不是结束，只是档案的另一页。</p>
-          <div class="prototype-tag">LIVE TRAINING PROGRAM <span>v0.9</span></div>
+          <div class="prototype-tag">LIVE TRAINING PROGRAM <span>v0.10</span></div>
         </div>
         <div class="operator-card">
           <div class="card-index">训练者档案 <span>01 / 10</span></div>
@@ -116,7 +117,7 @@
             <button data-character="nannan">楠楠</button><button data-character="baiyue">白月</button><button data-character="aoyin">拗音</button><button data-character="shili">诗礼</button><button data-character="shumo">书墨</button>
           </div>
           <div class="map-tabs"><button class="active" data-map="standard">标准训练场</button><button data-map="rain">雨夜观测站</button><button data-map="ward">零号病栋</button><button data-map="garden">沉默温室</button></div>
-          <p id="map-description" class="map-description">标准封闭训练空间。无环境干扰，专注于角色构筑与怪物波次。</p>
+          <p id="map-description" class="map-description">精密校准甲板。每 12 秒切换同步节点；在高亮环内停留 1.2 秒，释放冲击并获得短时防护。</p>
           <div id="daily-strip" class="daily-strip"><button id="daily-button"><span>每日挑战</span><small id="daily-key">----.--.--</small></button><div><strong id="daily-modifiers">读取今日协议</strong><small id="daily-status">固定地图与两项强化 · 可分享</small></div><button id="share-daily-button" aria-label="分享每日挑战">↗</button></div>
           <div class="operator-heading"><div><small id="operator-title">原初训练者</small><h2 id="operator-name">火虫</h2><p id="operator-real">许烛 · 全属性</p></div><div id="operator-element" class="all-element">ALL</div></div>
           <div class="operator-stats"><div><span>生命</span><strong id="operator-hp">150</strong></div><div><span>普攻</span><strong id="operator-attack">12</strong></div><div><span>波次</span><strong>06</strong></div></div>

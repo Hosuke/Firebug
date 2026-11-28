@@ -395,7 +395,7 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 .ward-hud small { color: #5d767d; font-size: 8px; }
 .training-progress { height: 4px; margin-top: 10px; background: #293a40; }
 .training-progress span { display: block; height: 100%; background: var(--acid); }
-@media (pointer: coarse) { .ward-hud { top: 68px; right: 12px; width: 112px; } .archive-section-tabs { overflow-x: auto; } .archive-section-tabs button { flex: 0 0 auto; padding-inline: 10px; } }
+@media (pointer: coarse) { .ward-hud { top: 118px; right: 12px; width: 112px; } .archive-section-tabs { overflow-x: auto; } .archive-section-tabs button { flex: 0 0 auto; padding-inline: 10px; } }
 
 .map-tabs { grid-template-columns: repeat(4, 1fr); }
 .daily-strip { display: grid; grid-template-columns: 82px 1fr 28px; align-items: center; gap: 8px; min-height: 43px; margin-top: 7px; padding: 5px 7px; border: 1px solid #263e48; background: rgba(8, 17, 23, .72); }
@@ -416,13 +416,19 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 .garden-hud { position: absolute; top: 76px; right: 24px; width: 160px; padding: 8px 10px; border-right: 2px solid #89c979; background: linear-gradient(90deg, transparent, rgba(21, 45, 32, .65)); text-align: right; }
 .garden-hud span, .garden-hud small { display: block; color: #718b7a; font-size: 8px; }
 .garden-hud strong { display: block; color: #a9d99a; font-size: 10px; font-weight: 400; }
+.terrain-hud { position: absolute; top: 76px; right: 24px; width: 176px; padding: 8px 10px; border-right: 2px solid var(--acid); background: linear-gradient(90deg, transparent, rgba(21, 40, 43, .72)); text-align: right; }
+.terrain-hud span, .terrain-hud small { display: block; color: #718b87; font-size: 8px; }
+.terrain-hud strong { display: block; color: var(--acid); font-size: 10px; font-weight: 400; }
+.terrain-hud.rain { border-color: #b9a4f2; background: linear-gradient(90deg, transparent, rgba(38, 30, 65, .72)); }
+.terrain-hud.rain strong { color: #f0d88a; }
+@media (pointer: coarse) { .terrain-hud { top: 118px; right: 12px; width: 154px; } }
 .specimen-entry { display: grid; grid-template-columns: 42px 1fr auto; gap: 12px; align-items: start; }
 .specimen-entry .specimen-index { color: #35515d; font: 24px ui-monospace, monospace; }
 .specimen-entry .specimen-kills { color: var(--cyan); font: 9px ui-monospace, monospace; white-space: nowrap; }
 .specimen-entry.locked .specimen-kills { color: #61747a; }
 .barrier-readout { color: var(--cyan); }
 .health-line strong.barrier-readout { width: 82px; font-size: 8px; }
-@media (pointer: coarse) { .garden-hud { top: 68px; right: 12px; width: 142px; } .daily-strip { margin-top: 5px; } }
+@media (pointer: coarse) { .garden-hud { top: 118px; right: 12px; width: 142px; } .daily-strip { margin-top: 5px; } }
 @media (max-height: 700px) { .daily-strip { min-height: 36px; } .daily-strip div small { display: none; } }
 
 .upgrade-card.premium { border-color: #6685c9; background: linear-gradient(150deg, rgba(28, 39, 70, .98), rgba(10, 15, 29, .98)); }

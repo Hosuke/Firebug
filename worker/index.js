@@ -13,7 +13,7 @@ export default {
       return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': corsOrigin, 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Max-Age': '86400' } });
     }
     if (url.pathname === '/health') {
-      return Response.json({ ok: true, service: 'firebug-coop', version: '0.8.1' }, { headers: { 'Access-Control-Allow-Origin': corsOrigin, 'Cache-Control': 'no-store' } });
+      return Response.json({ ok: true, service: 'firebug-coop', version: '0.10.0' }, { headers: { 'Access-Control-Allow-Origin': corsOrigin, 'Cache-Control': 'no-store' } });
     }
     const match = url.pathname.match(ROOM_PATH);
     if (!match) return new Response('Not found', { status: 404 });
@@ -199,7 +199,7 @@ function diffSnapshots(previous, current) {
         cooldownRate: player.cooldownRate, upgradeCount: player.upgradeCount,
         ...(before?.upgradeCount !== player.upgradeCount ? { upgradeNames: player.upgradeNames } : {}),
         facing: player.facing, moving: player.moving, downed: player.downed, dead: player.dead,
-        bleedout: player.bleedout, rescue: player.rescue, overdrive: player.overdrive,
+        bleedout: player.bleedout, rescue: player.rescue, overdrive: player.overdrive, relayGuard: player.relayGuard,
         dualCooldown: player.dualCooldown, flameCooldown: player.flameCooldown
       };
     }),
@@ -220,6 +220,7 @@ function diffSnapshots(previous, current) {
     strikes: current.strikes,
     ward: current.ward,
     garden: current.garden,
+    relay: current.relay,
     weatherFlash: current.weatherFlash,
     draft: current.draft,
     events: current.events

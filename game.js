@@ -85,6 +85,7 @@
       this.fpsFrames = 0;
       this.fps = 60;
       this.decor = this.createDecor();
+      this.terrainRenderer = new FirebugTerrain(WIDTH, HEIGHT, ARENA);
       this.meta = this.loadMeta();
       const requestedDaily = new URLSearchParams(window.location.search).get('daily');
       this.dailyActive = FirebugLive.validDailyKey(requestedDaily);
@@ -298,7 +299,7 @@
         flameRadius: character.id === 'firebug' ? 94 : 76, burnDuration: 4,
         lowDamageCap: 0.6, reviveChance: 0.5, upgrades: {},
         dualCooldown: 0, flameCooldown: 0,
-        invulnerable: 0, passiveUsed: false, overdrive: 0,
+        invulnerable: 0, passiveUsed: false, overdrive: 0, relayGuard: 0,
         facing: 0, animationTime: 0, moving: false
       };
       CharacterRules.prepare(this);
@@ -316,8 +317,9 @@
       this.strikes = [];
       this.weatherTimer = 8;
       this.weatherFlash = 0;
-      this.wardZone = { x: 0, y: 0, nextX: 170, nextY: 0, time: 0, pollution: 0, grace: 0 };
+      this.wardZone = { x: 0, y: 0, nextX: 240, nextY: 0, time: 0, pollution: 0, grace: 0 };
       this.garden = { time: 0, cycle: 0, active: false, pulse: 0 };
+      this.relay = { time: 0, index: 0, charge: [0], claimed: [false] };
       this.runBestiary = {};
       this.wave = 1;
       this.waveTimer = 0;
@@ -559,6 +561,7 @@
       this.updateWeather(dt);
       this.updateWard(dt);
       this.updateGarden(dt);
+      this.updateTerrain(dt);
       this.updateNova(dt);
 
       this.camera.x += (this.player.x - this.camera.x) * Math.min(1, dt * 7);
@@ -605,7 +608,8 @@
       if (this.player.moving) {
         const length = Math.hypot(dx, dy);
         const magnitude = Math.min(1, length);
-        const moveSpeed = this.player.speed * CharacterRules.moveMultiplier(this) * CardSystem.moveMultiplier(this);
+        const terrainSpeed = this.player.relayGuard > 0 ? 1.15 : this.inGardenVines(this.player) ? 0.88 : 1;
+        const moveSpeed = this.player.speed * CharacterRules.moveMultiplier(this) * CardSystem.moveMultiplier(this) * terrainSpeed;
         this.player.x = clamp(this.player.x + dx / length * moveSpeed * magnitude * dt, -ARENA, ARENA);
         this.player.y = clamp(this.player.y + dy / length * moveSpeed * magnitude * dt, -ARENA, ARENA);
         this.player.animationTime += dt * 9;
@@ -840,7 +844,9 @@
         const inWardZone = this.selectedMap === 'ward' && distance(enemy, this.wardZone) < 100;
         const gardenZone = this.activeGardenZone();
         const inGardenZone = !heavy && gardenZone && distance(enemy, gardenZone) < 65;
-        const enemySpeed = enemy.speed * (enemy.slowed > 0 ? 0.55 : 1) * (inWardZone ? 0.85 : 1) * (inGardenZone ? 1.25 : 1);
+        const inVines = !heavy && this.inGardenVines(enemy);
+        enemy.terrainSlow = Math.max(0, (enemy.terrainSlow || 0) - dt);
+        const enemySpeed = enemy.speed * (enemy.slowed > 0 ? 0.55 : 1) * (enemy.terrainSlow > 0 ? 0.55 : 1) * (inWardZone ? 0.85 : 1) * (inGardenZone ? 1.25 : 1) * (inVines ? 0.62 : 1);
         if (inGardenZone) enemy.hp = Math.min(enemy.maxHp, enemy.hp + enemy.maxHp * 0.015 * dt);
         enemy.animationTime += dt * (heavy ? 4 : 7);
         enemy.attackTimer -= dt;
@@ -1081,6 +1087,11 @@
         projectile.life -= dt;
         if (projectile.life <= 0) continue;
         if (projectile.hostile) {
+          if (this.inWardCover(projectile)) {
+            projectile.life = 0;
+            this.rings.push({ x: projectile.x, y: projectile.y, radius: 3, maxRadius: 18, life: 0.22, color: '#82dce8' });
+            continue;
+          }
           if (distance(projectile, this.player) <= projectile.radius + this.player.radius) {
             const attacker = this.enemies.find((enemy) => enemy.id === projectile.sourceId) || { x: projectile.sourceX, y: projectile.sourceY };
             this.hurtPlayer(projectile.damage, projectile.element, attacker);
@@ -1179,6 +1190,7 @@
       if ((!ignoreInvulnerable && this.player.invulnerable > 0) || this.mode !== 'playing') return;
       if (this.player.character === 'waterbug' && element === 5) amount *= 1.05;
       if (this.player.character === 'waterbug' && element === 4) amount *= 1.1;
+      if (this.player.relayGuard > 0) amount *= 0.8;
       amount = CardSystem.incoming(this, CharacterRules.incoming(this, amount, element, attacker) * CharacterRules.defenseMultiplier(this), element);
       if (this.player.barrier > 0 && amount > 0) {
         const absorbed = Math.min(this.player.barrier, amount);
@@ -1599,6 +1611,49 @@
       }
     }
 
+    inGardenVines(entity) {
+      return this.selectedMap === 'garden' && this.map().vines.some((patch) => distance(entity, patch) <= patch.radius);
+    }
+
+    inWardCover(entity) {
+      return this.selectedMap === 'ward' && this.map().covers.some((cover) => distance(entity, cover) <= 28);
+    }
+
+    inRainPylon(entity) {
+      return this.selectedMap === 'rain' && this.map().pylons.some((pylon) => distance(entity, pylon) <= 46);
+    }
+
+    updateTerrain(dt) {
+      this.player.relayGuard = Math.max(0, this.player.relayGuard - dt);
+      if (this.selectedMap !== 'standard') return;
+      const relay = this.relay;
+      relay.time += dt;
+      if (relay.time >= 12) {
+        relay.time -= 12;
+        relay.index = (relay.index + 1) % this.map().relays.length;
+        relay.charge[0] = 0;
+        relay.claimed[0] = false;
+        this.toast(`同步节点 0${relay.index + 1} 已上线`);
+      }
+      if (relay.claimed[0]) return;
+      const node = this.map().relays[relay.index];
+      relay.charge[0] = clamp(relay.charge[0] + (distance(this.player, node) <= 34 ? dt : -dt * 0.65), 0, 1.2);
+      if (relay.charge[0] < 1.2) return;
+      relay.claimed[0] = true;
+      this.player.relayGuard = 6;
+      this.rings.push({ x: node.x, y: node.y, radius: 12, maxRadius: 95, life: 0.65, color: '#c9ff52' });
+      for (const enemy of this.enemies) {
+        if (enemy.dead || distance(enemy, node) > 95 + enemy.radius) continue;
+        enemy.hp -= 24;
+        enemy.hitFlash = 1;
+        this.damageTexts.push({ x: enemy.x, y: enemy.y - 15, value: 24, life: 0.65, color: '#c9ff52' });
+        if (enemy.hp <= 0) this.killEnemy(enemy, 'terrain');
+      }
+      this.shake = Math.max(this.shake, 3);
+      this.audio.tone(260, 0.24, 0.03, 'triangle', 360);
+      this.toast('同步完成 · 6 秒减伤 20% / 移速 +15%');
+    }
+
     updateNova(dt) {
       if (this.player.novaLevel <= 0) return;
       this.player.novaTimer -= dt;
@@ -1635,10 +1690,29 @@
 
     chooseWardNext() {
       const zone = this.wardZone;
-      const angle = Math.floor(this.random() * 4) * Math.PI / 2;
-      const length = 140 + this.random() * 40;
-      zone.nextX = clamp(zone.x + Math.cos(angle) * length, -320, 320);
-      zone.nextY = clamp(zone.y + Math.sin(angle) * length, -320, 320);
+      const stations = [-240, 0, 240];
+      const xIndex = stations.indexOf(zone.x);
+      const yIndex = stations.indexOf(zone.y);
+      const candidates = [[xIndex - 1, yIndex], [xIndex + 1, yIndex], [xIndex, yIndex - 1], [xIndex, yIndex + 1]].filter(([x, y]) => stations[x] !== undefined && stations[y] !== undefined);
+      const [nextX, nextY] = candidates[Math.floor(this.random() * candidates.length)];
+      zone.nextX = stations[nextX];
+      zone.nextY = stations[nextY];
+    }
+
+    conductRain(strike) {
+      strike.arcs = [];
+      for (const pool of this.map().pools) {
+        if (distance(strike, pool) > strike.radius + pool.radius) continue;
+        strike.arcs.push({ x: pool.x, y: pool.y });
+        for (const enemy of this.enemies) {
+          if (enemy.dead || distance(pool, enemy) > pool.radius + enemy.radius) continue;
+          enemy.hp -= 18;
+          enemy.terrainSlow = 1.5;
+          enemy.hitFlash = 1;
+          this.damageTexts.push({ x: enemy.x, y: enemy.y - 15, value: '短路 18', life: 0.65, color: '#b9a4f2' });
+          if (enemy.hp <= 0) this.killEnemy(enemy, 'storm');
+        }
+      }
     }
 
     updateWeather(dt) {
@@ -1649,9 +1723,9 @@
         this.weatherTimer = 14;
         for (let i = 0; i < 3; i += 1) {
           this.strikes.push({
-            x: clamp(this.player.x + random(-155, 155), -ARENA + 40, ARENA - 40),
-            y: clamp(this.player.y + random(-105, 105), -ARENA + 40, ARENA - 40),
-            radius: 34, warning: 1.25, life: 0.28, struck: false
+            x: clamp(this.player.x + this.randomRange(-155, 155), -ARENA + 40, ARENA - 40),
+            y: clamp(this.player.y + this.randomRange(-105, 105), -ARENA + 40, ARENA - 40),
+            radius: 34, warning: 1.25, duration: 1.25, life: 0.28, struck: false
           });
         }
       }
@@ -1662,7 +1736,8 @@
           strike.struck = true;
           this.weatherFlash = 0.65;
           this.shake = Math.max(this.shake, 3);
-          if (distance(strike, this.player) <= strike.radius + this.player.radius) this.hurtPlayer(12, 1);
+          if (!this.inRainPylon(this.player) && distance(strike, this.player) <= strike.radius + this.player.radius) this.hurtPlayer(12, 1);
+          else if (this.inRainPylon(this.player) && distance(strike, this.player) <= strike.radius + this.player.radius) this.damageTexts.push({ x: this.player.x, y: this.player.y - 25, value: '避雷', life: 0.7, color: '#f0d88a' });
           for (const enemy of this.enemies) {
             if (enemy.dead || distance(strike, enemy) > strike.radius + enemy.radius) continue;
             enemy.hp -= 35;
@@ -1670,6 +1745,7 @@
             this.damageTexts.push({ x: enemy.x, y: enemy.y - 15, value: 35, life: 0.65, color: '#f0d88a' });
             if (enemy.hp <= 0) this.killEnemy(enemy, 'storm');
           }
+          this.conductRain(strike);
           for (let i = 0; i < 18; i += 1) {
             this.particles.push({ x: strike.x + random(-8, 8), y: strike.y + random(-8, 8), vx: random(-70, 70), vy: random(-100, 20), life: random(0.2, 0.45), maxLife: 0.45, color: i % 2 ? '#f0d88a' : '#d9f7ff', size: random(1, 2.5) });
           }
@@ -1707,6 +1783,17 @@
       $('gold-value').textContent = this.player.gold;
       $('ward-hud').classList.toggle('hidden', this.selectedMap !== 'ward');
       $('garden-hud').classList.toggle('hidden', this.selectedMap !== 'garden');
+      $('terrain-hud').classList.toggle('hidden', !['standard', 'rain'].includes(this.selectedMap));
+      $('terrain-hud').classList.toggle('rain', this.selectedMap === 'rain');
+      if (this.selectedMap === 'standard') {
+        $('terrain-title').textContent = `同步节点 0${this.relay.index + 1}`;
+        $('terrain-status').textContent = this.player.relayGuard > 0 ? `防护 ${this.player.relayGuard.toFixed(1)}s` : this.relay.claimed[0] ? `已同步 · ${Math.ceil(12 - this.relay.time)}s 后轮换` : `充能 ${Math.round(this.relay.charge[0] / 1.2 * 100)}%`;
+        $('terrain-note').textContent = '进入高亮环停留 · 完成后减伤与加速';
+      } else if (this.selectedMap === 'rain') {
+        $('terrain-title').textContent = this.inRainPylon(this.player) ? '避雷塔保护中' : '雷暴导电网络';
+        $('terrain-status').textContent = this.strikes.some((strike) => !strike.struck) ? '落雷预警 · 立即脱离或进塔' : `下轮雷暴 ${Math.ceil(this.weatherTimer)}s`;
+        $('terrain-note').textContent = '积水受击会传导伤害并短路怪物';
+      }
       if (this.selectedMap === 'garden') {
         $('garden-status').textContent = this.garden.active ? '活跃 · 回复 4/s' : this.garden.time >= 10 ? '即将轮换' : `休眠 · ${Math.ceil(12 - this.garden.time)}s`;
       }
@@ -1888,6 +1975,7 @@
         this.camera.x = 0;
         this.camera.y = 0;
         this.drawFloor();
+        this.terrainRenderer.drawDynamics(this.context, this.selectedMap, this.camera, this.demoTime, this);
         const frame = Math.floor(this.demoTime * 2) % 4;
         const sprite = this.playerSprite().frame(this.demoTime * 0.32, frame);
         context.save();
@@ -1902,6 +1990,7 @@
       context.save();
       if (this.shake > 0) context.translate(random(-this.shake, this.shake), random(-this.shake, this.shake));
       this.drawFloor();
+      this.terrainRenderer.drawDynamics(this.context, this.selectedMap, this.camera, this.demoTime, this);
       this.drawGems();
       this.drawRings();
       this.drawAreas();
@@ -1916,6 +2005,7 @@
         if (drawable.type === 'player') this.drawPlayer();
         else this.drawEnemy(drawable.value);
       }
+      this.terrainRenderer.drawOutlines(this.context, this.selectedMap, this.camera, this.demoTime, this);
       this.drawProjectiles();
       this.drawParticles();
       this.drawDamageTexts();
@@ -1940,92 +2030,7 @@
     }
 
     drawFloor() {
-      const context = this.context;
-      context.fillStyle = '#0a1218';
-      context.fillRect(0, 0, WIDTH, HEIGHT);
-      const grid = 64;
-      const left = this.camera.x - WIDTH / 2;
-      const top = this.camera.y - HEIGHT / 2;
-      context.strokeStyle = '#14232b';
-      context.lineWidth = 1;
-      context.beginPath();
-      for (let x = Math.floor(left / grid) * grid; x < left + WIDTH + grid; x += grid) {
-        const screen = this.worldToScreen(x, 0);
-        context.moveTo(Math.round(screen.x) + 0.5, 0);
-        context.lineTo(Math.round(screen.x) + 0.5, HEIGHT);
-      }
-      for (let y = Math.floor(top / grid) * grid; y < top + HEIGHT + grid; y += grid) {
-        const screen = this.worldToScreen(0, y);
-        context.moveTo(0, Math.round(screen.y) + 0.5);
-        context.lineTo(WIDTH, Math.round(screen.y) + 0.5);
-      }
-      context.stroke();
-      context.strokeStyle = '#1c3038';
-      context.beginPath();
-      for (const x of [-ARENA, ARENA]) {
-        const point = this.worldToScreen(x, 0);
-        context.moveTo(point.x, 0); context.lineTo(point.x, HEIGHT);
-      }
-      for (const y of [-ARENA, ARENA]) {
-        const point = this.worldToScreen(0, y);
-        context.moveTo(0, point.y); context.lineTo(WIDTH, point.y);
-      }
-      context.stroke();
-
-      for (const item of this.decor) {
-        const point = this.worldToScreen(item.x, item.y);
-        if (point.x < -30 || point.x > WIDTH + 30 || point.y < -30 || point.y > HEIGHT + 30) continue;
-        if (item.type === 0) {
-          context.strokeStyle = '#1a2c33';
-          context.strokeRect(Math.round(point.x), Math.round(point.y), item.size * 2, item.size);
-          context.fillStyle = '#233941';
-          context.fillRect(Math.round(point.x) + 2, Math.round(point.y) + 2, 2, 2);
-        } else if (item.type === 1) {
-          context.fillStyle = '#14262d';
-          context.fillRect(Math.round(point.x), Math.round(point.y), item.size * 2, 1);
-          context.fillRect(Math.round(point.x), Math.round(point.y) + 3, item.size, 1);
-        } else {
-          context.fillStyle = '#1d3036';
-          context.fillRect(Math.round(point.x), Math.round(point.y), 2, 2);
-        }
-      }
-      const center = this.worldToScreen(0, 0);
-      context.save();
-      context.translate(Math.round(center.x), Math.round(center.y));
-      context.scale(1, 0.6);
-      context.strokeStyle = 'rgba(201, 255, 82, 0.12)';
-      context.beginPath();
-      context.arc(0, 0, 72, 0, TAU);
-      context.stroke();
-      context.strokeStyle = 'rgba(114, 241, 239, 0.08)';
-      context.beginPath();
-      context.arc(0, 0, 61, 0, TAU);
-      context.stroke();
-      context.restore();
-      context.fillStyle = 'rgba(201, 255, 82, 0.2)';
-      context.fillRect(Math.round(center.x) - 52, Math.round(center.y), 18, 1);
-      context.fillRect(Math.round(center.x) + 34, Math.round(center.y), 18, 1);
-      context.fillStyle = 'rgba(255, 94, 186, 0.13)';
-      context.font = '32px ui-monospace, monospace';
-      context.textAlign = 'center';
-      context.fillText('00', center.x, center.y + 11);
-      context.textAlign = 'start';
-      if (this.map().weather === 'storm') {
-        context.strokeStyle = 'rgba(132, 190, 210, 0.11)';
-        context.beginPath();
-        for (let i = 0; i < 72; i += 1) {
-          const x = (i * 89 + this.demoTime * 115) % (WIDTH + 80) - 40;
-          const y = (i * 53 + this.demoTime * 210) % (HEIGHT + 40) - 20;
-          context.moveTo(x, y);
-          context.lineTo(x - 4, y + 11);
-        }
-        context.stroke();
-      }
-      const light = context.createRadialGradient(WIDTH / 2, HEIGHT / 2, 30, WIDTH / 2, HEIGHT / 2, 260);
-      light.addColorStop(0, 'rgba(71, 123, 132, 0.055)');
-      light.addColorStop(1, 'rgba(0, 0, 0, 0.16)');
-      context.fillStyle = light;
-      context.fillRect(0, 0, WIDTH, HEIGHT);
+      this.terrainRenderer.drawFloor(this.context, this.selectedMap, this.camera, this.demoTime);
     }
 
     drawShadow(x, y, radiusX, radiusY) {
@@ -2203,7 +2208,7 @@
         context.strokeStyle = active ? 'rgba(169, 230, 145, .75)' : warning ? 'rgba(240, 216, 138, .65)' : 'rgba(96, 128, 103, .25)';
         if (warning) context.setLineDash([4, 4]);
         context.beginPath();
-        context.ellipse(point.x, point.y, 65, 39, 0, 0, TAU);
+        context.arc(point.x, point.y, 65, 0, TAU);
         context.fill();
         context.stroke();
         context.setLineDash([]);
@@ -2231,7 +2236,7 @@
       context.fillStyle = 'rgba(201, 255, 82, 0.035)';
       context.strokeStyle = 'rgba(201, 255, 82, 0.48)';
       context.beginPath();
-      context.ellipse(point.x, point.y, 100, 60, 0, 0, TAU);
+      context.arc(point.x, point.y, 100, 0, TAU);
       context.fill();
       context.stroke();
       context.beginPath();
@@ -2243,7 +2248,7 @@
         context.strokeStyle = 'rgba(126, 213, 223, 0.55)';
         context.setLineDash([4, 4]);
         context.beginPath();
-        context.ellipse(next.x, next.y, 100, 60, 0, 0, TAU);
+        context.arc(next.x, next.y, 100, 0, TAU);
         context.stroke();
         context.beginPath();
         context.moveTo(point.x, point.y); context.lineTo(next.x, next.y);
@@ -2264,7 +2269,7 @@
           context.strokeStyle = `rgba(240, 216, 138, ${pulse + 0.25})`;
           context.lineWidth = 1.5;
           context.beginPath();
-          context.ellipse(point.x, point.y, strike.radius, strike.radius * 0.6, 0, 0, TAU);
+          context.arc(point.x, point.y, strike.radius, 0, TAU);
           context.fill();
           context.stroke();
           context.beginPath();
@@ -2281,6 +2286,16 @@
           context.lineTo(point.x - 4, point.y - 47);
           context.lineTo(point.x, point.y);
           context.stroke();
+          for (const arc of strike.arcs || []) {
+            const pool = this.worldToScreen(arc.x, arc.y);
+            context.strokeStyle = '#b9a4f2';
+            context.lineWidth = 2;
+            context.beginPath();
+            context.moveTo(point.x, point.y);
+            context.lineTo((point.x + pool.x) / 2 + 8, (point.y + pool.y) / 2 - 10);
+            context.lineTo(pool.x, pool.y);
+            context.stroke();
+          }
         }
         context.restore();
       }
