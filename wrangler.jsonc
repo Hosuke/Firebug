@@ -3,7 +3,7 @@
   "name": "firebug-coop",
   "main": "worker/index.js",
   "compatibility_date": "2026-11-01",
-  "workers_dev": false,
+  "workers_dev": true,
   "routes": [
     {
       "pattern": "coop.rishudo.com",

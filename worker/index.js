@@ -6,16 +6,20 @@ const ROOM_PATH = /^\/(?:api\/coop|room)\/([A-Z0-9]{4,8})$/;
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const allowed = (env.ALLOWED_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean);
+    const origin = request.headers.get('Origin');
+    const corsOrigin = allowed.includes(origin) ? origin : allowed[0] || '*';
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': corsOrigin, 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Max-Age': '86400' } });
+    }
     if (url.pathname === '/health') {
-      return Response.json({ ok: true, service: 'firebug-coop', version: '0.8.0' });
+      return Response.json({ ok: true, service: 'firebug-coop', version: '0.8.1' }, { headers: { 'Access-Control-Allow-Origin': corsOrigin, 'Cache-Control': 'no-store' } });
     }
     const match = url.pathname.match(ROOM_PATH);
     if (!match) return new Response('Not found', { status: 404 });
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected WebSocket upgrade', { status: 426 });
     }
-    const allowed = (env.ALLOWED_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean);
-    const origin = request.headers.get('Origin');
     if (allowed.length && !allowed.includes(origin)) return new Response('Origin denied', { status: 403 });
     const id = env.FIREBUG_ROOMS.idFromName(match[1]);
     return env.FIREBUG_ROOMS.get(id).fetch(request);

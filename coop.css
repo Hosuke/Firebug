@@ -82,3 +82,9 @@
   .coop-player-panel { padding: 7px 8px; }
   .player-panels { width: 142px; left: 12px; }
 }
+
+.connection-message { white-space: pre-line; line-height: 1.6; }
+.diagnostic-button { margin-top: 8px; padding: 5px 0; border: 0; background: transparent; color: #718991; font-size: 9px; text-align: left; }
+.diagnostic-button:hover { color: var(--acid); }
+.diagnostic-button small { margin-left: 8px; color: #4e6871; font-size: 8px; }
+.diagnostic-button:disabled { opacity: .5; }

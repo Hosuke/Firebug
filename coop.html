@@ -12,9 +12,9 @@
   <meta name="twitter:card" content="summary_large_image">
   <title>火虫 Firebug · 双人协同训练</title>
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="coop.css?v=0.8.0">
+  <link rel="stylesheet" href="coop.css?v=0.8.1">
   <script src="sprite-stack.js" defer></script>
-  <script type="module" src="coop.js?v=0.8.0"></script>
+  <script type="module" src="coop.js?v=0.8.1"></script>
 </head>
 <body>
   <main id="app">
@@ -41,6 +41,7 @@
             <div class="join-divider"><span>或加入已有房间</span></div>
             <div class="join-row"><input id="room-input" class="text-field" maxlength="6" placeholder="房间码" autocomplete="off"><button id="join-button">加入</button></div>
             <p id="connection-message" class="connection-message">本地开发服务器：127.0.0.1:8787</p>
+            <button id="connection-diagnostic" class="diagnostic-button" type="button">连接诊断 <small>检查两个节点</small></button>
           </div>
           <div id="room-lobby" class="hidden">
             <div class="card-index">房间已建立 <span>WAITING</span></div>

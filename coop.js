@@ -78,10 +78,12 @@ class FirebugCoop {
     this.eventTimer = null;
     this.toastTimer = null;
     this.decor = this.createDecor();
-    this.workerBase = new URLSearchParams(location.search).get('worker') || this.defaultWorkerBase();
+    const override = new URLSearchParams(location.search).get('worker');
+    this.workerBases = override ? [override] : this.defaultWorkerBases();
+    this.workerBase = this.workerBases[0];
     $('connection-message').textContent = location.hostname === '127.0.0.1' || location.hostname === 'localhost'
       ? '本地联机服务器：127.0.0.1:8787'
-      : '联机节点：Cloudflare / coop.rishudo.com';
+      : '联机节点：自定义域＋备用域自动重试';
     $('player-name').value = localStorage.getItem('firebug-coop-name') || '训练者';
     this.bindEvents();
     this.bindJoystick();
@@ -91,9 +93,9 @@ class FirebugCoop {
     requestAnimationFrame((time) => this.loop(time));
   }
 
-  defaultWorkerBase() {
-    if (['127.0.0.1', 'localhost'].includes(location.hostname)) return 'ws://127.0.0.1:8787/api/coop';
-    return 'wss://coop.rishudo.com/api/coop';
+  defaultWorkerBases() {
+    if (['127.0.0.1', 'localhost'].includes(location.hostname)) return ['ws://127.0.0.1:8787/api/coop'];
+    return ['wss://coop.rishudo.com/api/coop', 'wss://firebug-coop.rishudo.workers.dev/api/coop'];
   }
 
   createDecor() {
@@ -104,6 +106,7 @@ class FirebugCoop {
 
   bindEvents() {
     $('create-button').addEventListener('click', () => this.connect(this.makeRoomCode()));
+    $('connection-diagnostic').addEventListener('click', () => this.diagnoseConnection());
     $('join-button').addEventListener('click', () => {
       const code = $('room-input').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (code.length !== 6) { this.connectionError('请输入六位房间码。'); return; }
@@ -222,14 +225,16 @@ class FirebugCoop {
     return [...values].map((value) => alphabet[value % alphabet.length]).join('');
   }
 
-  connect(room) {
+  connect(room, attempt = 0) {
     this.audio.unlock();
     const name = $('player-name').value.trim().slice(0, 12) || '训练者';
     localStorage.setItem('firebug-coop-name', name);
     if (this.socket) this.socket.close();
     clearTimeout(this.connectionTimer);
     this.room = room;
-    this.connectionError(`正在连接 Cloudflare 联机节点 · 房间 ${room}…`, false);
+    this.workerBase = this.workerBases[attempt];
+    const host = new URL(this.workerBase).host;
+    this.connectionError(`正在连接节点 ${attempt + 1}/${this.workerBases.length}：${host}`, false);
     const url = `${this.workerBase}/${room}?name=${encodeURIComponent(name)}`;
     let socket;
     try { socket = new WebSocket(url); }
@@ -238,8 +243,7 @@ class FirebugCoop {
     this.connectionTimer = setTimeout(() => {
       if (this.socket !== socket || socket.readyState !== WebSocket.CONNECTING) return;
       socket.close();
-      this.connectionError('连接超时。当前网络可能无法访问联机节点，请切换 Wi-Fi 或网络后重试。');
-    }, 10000);
+    }, 6000);
     socket.addEventListener('open', () => {
       if (this.socket !== socket) return;
       clearTimeout(this.connectionTimer);
@@ -254,7 +258,8 @@ class FirebugCoop {
     });
     socket.addEventListener('error', () => {
       if (this.socket !== socket) return;
-      this.connectionError('无法连接联机节点。境内移动网络如持续失败，请切换 Wi-Fi 重试。');
+      const retry = attempt + 1 < this.workerBases.length;
+      this.connectionError(retry ? `节点 ${host} 连接失败，正在尝试备用域…` : `两个节点均无法建立 WebSocket，请点击「连接诊断」查看结果。`);
     });
     socket.addEventListener('close', (event) => {
       if (this.socket !== socket) return;
@@ -264,10 +269,38 @@ class FirebugCoop {
       if (wasConnected) {
         this.resetConnection();
         this.connectionError(`与房间的连接已断开（${event.code}），请重新加入。`);
+      } else if (event.code !== 1000 && attempt + 1 < this.workerBases.length) {
+        this.socket = null;
+        this.connectionError(`节点 ${host} 未建立连接，正在尝试备用域…`, false);
+        setTimeout(() => this.connect(room, attempt + 1), 300);
       } else if (event.code !== 1000) {
-        this.connectionError(`连接未建立（${event.code}）。请检查网络后重试。`);
+        this.connectionError(`连接未建立（${event.code}）。两个节点均失败，请点击「连接诊断」。`);
       }
     });
+  }
+
+  async diagnoseConnection() {
+    const button = $('connection-diagnostic');
+    button.disabled = true;
+    this.connectionError('正在分别检查两个节点的 HTTPS 健康状态…', false);
+    const results = [];
+    for (const base of this.workerBases) {
+      const url = new URL(base.replace(/^ws/, 'http'));
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const response = await fetch(`${url.origin}/health`, { cache: 'no-store', signal: controller.signal });
+        const data = await response.json();
+        results.push({ host: url.host, ok: response.ok && data.ok, detail: response.ok ? `HTTP ${response.status} · v${data.version}` : `HTTP ${response.status}` });
+      } catch (error) {
+        results.push({ host: url.host, ok: false, detail: error.name === 'AbortError' ? '健康检查超时' : '健康检查不可达' });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const reachable = results.some((result) => result.ok);
+    this.connectionError(`${results.map((result) => `${result.host}：${result.detail}`).join('\n')}\n${reachable ? 'HTTPS 可达；若仍无法创建，失败点在 WebSocket 握手或浏览器链路。' : '两个节点均不可达，需要更换网络或境内 WebSocket 中继。'}`, !reachable);
+    button.disabled = false;
   }
 
   onMessage(message) {
