@@ -61,7 +61,7 @@
       vx: Math.cos(angle) * (options.speed || 360), vy: Math.sin(angle) * (options.speed || 360),
       radius: options.radius || 2,
       damage: player.attack * (piercing ? options.pierceDamage : options.damage),
-      element: options.element ?? target.weak,
+      element: player.elementAura && !piercing ? target.weak : options.element ?? target.weak,
       life: options.life || 1.2,
       piercing: piercing ? options.pierceCount : 1,
       hit: new Set(), color: options.color
@@ -77,7 +77,7 @@
     const styles = {
       chinanyou: { damage: 1, pierceDamage: 1.5, pierceCount: 2, element: 4, color: '#f0d88a', speed: 390 },
       luoluo: { damage: 1.1, pierceDamage: 2, pierceCount: 3, element: 0, color: '#ef856d', speed: 380, life: 0.8 },
-      kuiwu: { damage: 1.05, pierceDamage: 1.6, pierceCount: 3, element: null, color: '#87b978', speed: 350 },
+      kuiwu: { damage: 1.05, pierceDamage: 1.6, pierceCount: 3, element: 6, color: '#c1a176', speed: 350 },
       nannan: { damage: 1, pierceDamage: 1.5, pierceCount: 3, element: 1, color: '#b9a4f2', speed: 440 },
       baiyue: { damage: 1, pierceDamage: 1.5, pierceCount: 3, element: 4, color: '#f0d88a', speed: 390 },
       aoyin: { damage: 1, pierceDamage: 1.65, pierceCount: 3, element: target.weak, color: '#e4edf2', speed: 410 },
@@ -89,7 +89,8 @@
   }
 
   function cooldown(game, key) {
-    return game.character()[key] * game.player.cooldownRate * (key === 'qCooldown' ? game.player.qCooldownRate : 1);
+    const base = game.character()[key] * (key === 'qCooldown' ? game.player.qCooldownRate : 1);
+    return CardSystem.cooldown(game, base);
   }
 
   function castDual(game) {
@@ -256,12 +257,12 @@
     if (enemy.marked > 0) {
       enemy.marked -= dt;
       enemy.markTick = (enemy.markTick || 0) - dt;
-      if (enemy.markTick <= 0) { enemy.markTick = 0.5; game.damageEnemy(enemy, game.player.attack * game.player.markDamage, 2, false); }
+      if (enemy.markTick <= 0) { enemy.markTick = 0.5; game.damageEnemy(enemy, game.player.attack * game.player.markDamage * game.player.statusDamage, 2, false); }
     }
     if (enemy.poison > 0) {
       enemy.poison -= dt;
       enemy.poisonTick = (enemy.poisonTick || 0) - dt;
-      if (enemy.poisonTick <= 0) { enemy.poisonTick = 0.5; game.damageEnemy(enemy, game.player.attack * 0.22, 3, false); }
+      if (enemy.poisonTick <= 0) { enemy.poisonTick = 0.5; game.damageEnemy(enemy, game.player.attack * 0.22 * game.player.statusDamage, 3, false); }
     }
     if (enemy.charmed > 0) {
       enemy.charmed -= dt;

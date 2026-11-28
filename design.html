@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#080d12">
   <meta name="description" content="火虫 Firebug 当前实装规则、角色数值与完整原始档案的作者审阅页面。">
   <meta property="og:title" content="火虫 Firebug · 完整设定集">
-  <meta property="og:description" content="当前实装规则、准确数值、标本图鉴、每日协议与十人 300 条原始档案。">
+  <meta property="og:description" content="当前实装规则、准确数值、502 张公共卡、八章世界观与十人 340 条原始档案。">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://hosuke.github.io/Firebug/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -17,13 +17,15 @@
   <script src="archive-data.js" defer></script>
   <script src="training-data.js" defer></script>
   <script src="live-data.js" defer></script>
+  <script src="card-data.js" defer></script>
+  <script src="world-data.js" defer></script>
   <script src="design.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">跳到设定内容</a>
   <header class="site-header">
     <a class="brand" href="index.html" aria-label="返回火虫单人训练"><span>F</span><strong>FIREBUG<small>设定审阅终端</small></strong></a>
-    <div class="header-status"><i></i> IMPLEMENTED RULESET <b>v0.8</b></div>
+    <div class="header-status"><i></i> IMPLEMENTED RULESET <b>v0.9</b></div>
     <nav class="header-actions" aria-label="游戏入口">
       <a href="index.html">单人训练</a>
       <a class="accent-link" href="coop.html">双人联机 ↗</a>
@@ -38,7 +40,7 @@
         <p class="hero-description">当前实装规则、准确数值与十人原始档案。<br>供作者直接审阅，无需进入游戏或解锁档案。</p>
         <div class="hero-actions">
           <a href="#rules">查阅战斗数值</a>
-          <a href="#archives">审阅 300 条档案</a>
+          <a href="#archives">审阅 340 条档案</a>
         </div>
       </div>
       <div class="build-card" aria-label="当前内容统计">
@@ -47,7 +49,8 @@
           <div><dt>可选角色</dt><dd>10</dd></div>
           <div><dt>训练地图</dt><dd>04</dd></div>
           <div><dt>人物专属卡</dt><dd>30</dd></div>
-          <div><dt>原始档案条目</dt><dd>300</dd></div>
+          <div><dt>原始档案条目</dt><dd>340</dd></div>
+          <div><dt>公共卡牌</dt><dd>502</dd></div>
         </dl>
         <p>原始人物设定与暂定实装规则分开标注。作者可直接按章节编号提出修改。</p>
       </div>
@@ -60,18 +63,20 @@
           <a href="#character-index"><span>01</span>人物数值速查</a>
           <a href="#rules"><span>02</span>完整实装设定</a>
           <a href="#bestiary"><span>03</span>标本与每日协议</a>
-          <a href="#training"><span>04</span>通用训练成就</a>
-          <a href="#archives"><span>05</span>原始人物档案</a>
+          <a href="#world"><span>04</span>纳兹瑞安世界观</a>
+          <a href="#cards"><span>05</span>502 张公共卡</a>
+          <a href="#training"><span>06</span>通用训练成就</a>
+          <a href="#archives"><span>07</span>原始人物档案</a>
         </nav>
         <p class="sidebar-label chapter-label">规则章节</p>
         <nav id="chapter-nav" class="chapter-nav" aria-label="规则章节导航"><span class="loading-label">正在读取规则…</span></nav>
-        <div class="source-note"><span>DATA SOURCE</span><code>GAME_DESIGN.md</code><code>characters.js</code><code>archive-data.js</code></div>
+        <div class="source-note"><span>DATA SOURCE</span><code>GAME_DESIGN.md</code><code>characters.js</code><code>archive-data.js</code><code>card-data.js</code><code>world-data.js</code></div>
       </aside>
 
       <details class="mobile-toc">
         <summary>设定目录 <span>展开章节导航</span></summary>
         <nav aria-label="手机设定导航">
-          <a href="#character-index">人物数值速查</a><a href="#rules">完整实装设定</a><a href="#bestiary">标本与每日协议</a><a href="#training">通用训练成就</a><a href="#archives">原始人物档案</a>
+          <a href="#character-index">人物数值速查</a><a href="#rules">完整实装设定</a><a href="#bestiary">标本与每日协议</a><a href="#world">纳兹瑞安世界观</a><a href="#cards">502 张公共卡</a><a href="#training">通用训练成就</a><a href="#archives">原始人物档案</a>
         </nav>
         <div id="mobile-chapter-nav"></div>
       </details>
@@ -103,15 +108,29 @@
           <div id="daily-modifier-grid" class="bestiary-grid"></div>
         </section>
 
+        <section id="world" class="content-section world-section">
+          <header class="section-heading"><div><p>04 / NAZRIAN WORLD ARCHIVE</p><h2>纳兹瑞安世界观</h2></div><span>08 CHAPTERS</span></header>
+          <p class="section-intro">训练场外的世界、主脑、职务、狂潮与考核。原文完整收录；双人联机作为协同测试扩展，不改写标准实验舱的单人原设。</p>
+          <div id="world-grid" class="bestiary-grid"></div>
+        </section>
+
+        <section id="cards" class="content-section cards-section">
+          <header class="section-heading"><div><p>05 / PUBLIC CARD ARCHIVE</p><h2>502 张公共卡</h2></div><span id="card-total">502 CARDS</span></header>
+          <p class="section-intro">普通 168 ／ 至臻 95 ／主动异能 125 ／被动异能 114。候选权重为 50%／28%／13%／9%。</p>
+          <div class="search-row"><label for="card-search">搜索卡名、效果或 ID</label><div><input id="card-search" type="search" placeholder="例如：重掷、护盾、ruying" autocomplete="off"><select id="card-category" aria-label="筛选卡牌类别"><option value="">全部类别</option><option value="normal">普通</option><option value="premium">至臻</option><option value="active">主动异能</option><option value="passive">被动异能</option></select><span id="card-search-count"></span></div></div>
+          <div id="card-grid" class="bestiary-grid"></div>
+          <noscript><p>完整数据见 <a href="card-data.js">card-data.js</a>。</p></noscript>
+        </section>
+
         <section id="training" class="content-section training-section">
-          <header class="section-heading"><div><p>04 / TRAINING RECORDS</p><h2>通用训练成就</h2></div><span id="training-total">14 RECORDS</span></header>
-          <p class="section-intro">独立于十人档案保存，不计入 300 条原始档案或每人 30 项内容。</p>
+          <header class="section-heading"><div><p>06 / TRAINING RECORDS</p><h2>通用训练成就</h2></div><span id="training-total">14 RECORDS</span></header>
+          <p class="section-intro">独立于十人档案保存，不计入 340 条原始档案或每人 34 项内容。</p>
           <div id="training-grid" class="training-grid"></div>
         </section>
 
         <section id="archives" class="content-section archive-section">
-          <header class="section-heading"><div><p>05 / ORIGINAL ARCHIVE</p><h2>原始人物档案</h2></div><span id="archive-total">300 ENTRIES</span></header>
-          <div class="notice spoiler-notice"><strong>完整内容 / 含剧透</strong><p>作者审阅模式不受游戏解锁进度影响。每人含 3 张详细档案、24 条资料、2 项成就与 1 个彩蛋，另附死亡及复活文案。</p></div>
+          <header class="section-heading"><div><p>07 / ORIGINAL ARCHIVE</p><h2>原始人物档案</h2></div><span id="archive-total">340 ENTRIES</span></header>
+          <div class="notice spoiler-notice"><strong>完整内容 / 含剧透</strong><p>作者审阅模式不受游戏解锁进度影响。每人含 3 张详细档案、28 条资料、2 项成就与 1 个彩蛋，另附死亡及复活文案。</p></div>
           <div id="archive-character-tabs" class="archive-character-tabs" role="tablist" aria-label="选择人物档案"></div>
           <div class="search-row archive-search-row">
             <label for="archive-search">搜索当前人物档案</label>
@@ -123,6 +142,6 @@
     </div>
   </main>
 
-  <footer class="site-footer"><span>FIREBUG / 火虫 · 实装设定审阅终端</span><span>数值以当前公开版本为准 · v0.8</span></footer>
+  <footer class="site-footer"><span>FIREBUG / 火虫 · 实装设定审阅终端</span><span>数值以当前公开版本为准 · v0.9</span></footer>
 </body>
 </html>

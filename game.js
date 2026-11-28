@@ -13,7 +13,9 @@
     { name: '冰', color: '#82dce8' },
     { name: '毒', color: '#89c979' },
     { name: '光', color: '#f0d88a' },
-    { name: '暗', color: '#9a78ba' }
+    { name: '暗', color: '#9a78ba' },
+    { name: '土', color: '#c1a176' },
+    { name: '风', color: '#a9e8ed' }
   ];
   const $ = (id) => document.getElementById(id);
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -150,7 +152,9 @@
         daily: this.meta.global.daily || { runs: 0, clears: 0, bestWave: 0, clearedDays: [], currentStreak: 0, maxStreak: 0, lastClearKey: '', bestByDay: {} },
         noHitClears: this.meta.global.noHitClears || 0,
         blastKills: this.meta.global.blastKills || 0,
-        achievements: this.meta.global.achievements || []
+        activeCasts: this.meta.global.activeCasts || 0,
+        achievements: this.meta.global.achievements || [],
+        cardCollection: this.meta.global.cardCollection || {}
       });
     }
 
@@ -159,13 +163,13 @@
         this.meta.characters[id] = {
           runs: 0, unlocked: 0, kills: 0, revives: 0, bestWave: 0, bestLevel: 0, lastLevel: 0,
           goldSpent: 0, healing: 0, wave22Runs: 0, wave25Runs: 0, wave28Runs: 0,
-          achievements: [], egg: false
+          achievements: [], egg: false, passiveRevives: 0
         };
       }
       const stats = this.meta.characters[id];
       if (id === 'firebug') {
         stats.runs = Math.max(stats.runs, this.meta.runs);
-        stats.unlocked = Math.max(stats.unlocked, Math.min(27, this.meta.runs));
+        stats.unlocked = Math.max(stats.unlocked, Math.min(31, this.meta.runs));
       }
       return stats;
     }
@@ -298,6 +302,7 @@
         facing: 0, animationTime: 0, moving: false
       };
       CharacterRules.prepare(this);
+      CardSystem.prepare(this);
       this.applyDailyModifiers();
       this.camera = { x: 0, y: 0 };
       this.enemies = [];
@@ -341,6 +346,7 @@
           else if (this.mode === 'archive') this.closeArchive();
         } else if (this.mode === 'playing' && (event.code === 'KeyQ' || event.code === 'Space')) this.castDual();
         else if (this.mode === 'playing' && event.code === 'KeyE') this.castFlame();
+        else if (this.mode === 'playing' && event.code === 'KeyR') CardSystem.castActive(this);
         else if (this.mode === 'levelup' && ['Digit1', 'Digit2', 'Digit3'].includes(event.code)) {
           const index = Number(event.code.slice(-1)) - 1;
           const button = $('upgrade-cards').children[index];
@@ -390,7 +396,9 @@
       $('quit-button').addEventListener('click', () => this.finishRun(false, true));
       $('skill-q').addEventListener('click', () => this.castDual());
       $('skill-e').addEventListener('click', () => this.castFlame());
-      for (const [id, cast] of [['skill-q', () => this.castDual()], ['skill-e', () => this.castFlame()]]) {
+      $('skill-r').addEventListener('click', () => CardSystem.castActive(this));
+      $('reroll-button').addEventListener('click', () => this.rerollDraft());
+      for (const [id, cast] of [['skill-q', () => this.castDual()], ['skill-e', () => this.castFlame()], ['skill-r', () => CardSystem.castActive(this)]]) {
         $(id).addEventListener('pointerdown', (event) => {
           if (event.pointerType === 'mouse') return;
           event.preventDefault();
@@ -597,12 +605,13 @@
       if (this.player.moving) {
         const length = Math.hypot(dx, dy);
         const magnitude = Math.min(1, length);
-        const moveSpeed = this.player.speed * CharacterRules.moveMultiplier(this);
+        const moveSpeed = this.player.speed * CharacterRules.moveMultiplier(this) * CardSystem.moveMultiplier(this);
         this.player.x = clamp(this.player.x + dx / length * moveSpeed * magnitude * dt, -ARENA, ARENA);
         this.player.y = clamp(this.player.y + dy / length * moveSpeed * magnitude * dt, -ARENA, ARENA);
         this.player.animationTime += dt * 9;
       }
       CharacterRules.update(this, dt);
+      CardSystem.update(this, dt);
 
       const target = this.nearestEnemy(430);
       if (this.mouse.active) {
@@ -614,11 +623,11 @@
 
       if (target && this.player.shootTimer <= 0) {
         this.fireAt(target, false);
-        this.player.shootTimer = this.player.attackInterval / CharacterRules.actionSpeed(this);
+        this.player.shootTimer = this.player.attackInterval / (CharacterRules.actionSpeed(this) * CardSystem.actionSpeed(this));
       }
       if (target && this.player.pierceTimer <= 0) {
         this.fireAt(target, true);
-        this.player.pierceTimer = this.character().autoCooldown;
+        this.player.pierceTimer = CardSystem.cooldown(this, this.character().autoCooldown);
         this.toast(`${this.character().auto} · ${this.character().autoElement}属性贯穿`);
       }
     }
@@ -681,7 +690,7 @@
           life: 1.35, piercing: this.player.dualPierce, hit: new Set(), color: ELEMENTS[element].color
         });
       }
-      this.player.dualCooldown = (water ? 11 : 10) * this.player.cooldownRate;
+      this.player.dualCooldown = CardSystem.cooldown(this, water ? 11 : 10);
       this.rings.push({ x: this.player.x, y: this.player.y, radius: 8, maxRadius: 55, life: 0.35, color: water ? '#b18ad2' : '#a9e8ed' });
       this.shake = 3;
       this.audio.skill();
@@ -691,7 +700,7 @@
       if (CharacterRules.castFlame(this)) return;
       if (this.mode !== 'playing' || this.player.flameCooldown > 0) return;
       const water = this.player.character === 'waterbug';
-      this.player.flameCooldown = (water ? 8 : 9) * this.player.cooldownRate;
+      this.player.flameCooldown = CardSystem.cooldown(this, water ? 8 : 9);
       const radius = this.player.flameRadius;
       this.rings.push({ x: this.player.x, y: this.player.y, radius: 10, maxRadius: radius, life: 0.55, color: water ? '#9a78ba' : '#ef856d' });
       let healing = 0;
@@ -701,7 +710,7 @@
           this.damageEnemy(enemy, this.player.attack * (water ? 2.4 : 3.1), water ? 5 : 0);
           if (water) healing += this.player.attack * 0.8;
           else {
-            enemy.burn = this.player.burnDuration;
+            enemy.burn = this.player.burnDuration * this.player.statusDuration;
             enemy.burnTick = 0.5;
           }
         }
@@ -787,6 +796,8 @@
         weak: Math.floor(this.random() * ELEMENTS.length),
         animationTime: this.random() * 10,
         facing: 0, hitFlash: 0, burn: 0, burnTick: 0,
+        spirit: type === 'normal' && this.wave >= 4 && this.random() < 0.12,
+        shield: boss ? hp * 0.25 : 0, maxShield: boss ? hp * 0.25 : 0,
         dead: false
       };
       this.enemies.push(enemy);
@@ -808,6 +819,8 @@
       const phase = ratio <= 0.34 ? 3 : ratio <= 0.67 ? 2 : 1;
       if (phase <= enemy.phase) return;
       enemy.phase = phase;
+      enemy.maxShield = enemy.maxHp * 0.15;
+      enemy.shield = enemy.maxShield;
       enemy.chargeCooldown = Math.min(enemy.chargeCooldown, 0.65);
       this.rings.push({ x: enemy.x, y: enemy.y, radius: 15, maxRadius: 125, life: 0.8, color: phase === 3 ? '#ff557f' : '#b9a4f2' });
       this.shake = 7;
@@ -838,11 +851,12 @@
           enemy.burnTick -= dt;
           if (enemy.burnTick <= 0) {
             enemy.burnTick = 0.5;
-            this.damageEnemy(enemy, this.player.attack * 0.35, 0, false);
+            this.damageEnemy(enemy, this.player.attack * 0.35 * this.player.statusDamage, 0, false);
           }
         }
         if (enemy.dead) continue;
         if (CharacterRules.updateEnemy(this, enemy, dt) || enemy.dead) continue;
+        if (this.player.stealth > 0) continue;
         if (enemy.type === 'boss') this.updateBossPhase(enemy);
         const dx = this.player.x - enemy.x;
         const dy = this.player.y - enemy.y;
@@ -1080,6 +1094,7 @@
             projectile.hit.add(enemy.id);
             this.damageEnemy(enemy, projectile.damage, projectile.element);
             CharacterRules.onHit(this, enemy);
+            CardSystem.onHit(this, enemy);
             projectile.piercing -= 1;
             if (projectile.piercing <= 0) {
               projectile.life = 0;
@@ -1097,12 +1112,20 @@
       const overdrive = this.player.overdrive > 0 ? 7 : 1;
       const bloodlust = this.player.character === 'waterbug' ? 1 + this.player.lowDamageCap * (1 - Math.max(0, this.player.hp) / this.player.maxHp) : 1;
       this.enemyElement = enemy.weak;
-      const custom = CharacterRules.outgoing(this, element) * (enemy.analyzed > 0 ? 1.35 : 1) * (enemy.type === 'membrane' && enemy.shielded ? 0.5 : 1) * (['elite', 'boss'].includes(enemy.type) ? this.player.eliteDamage : 1);
-      const damage = Math.max(1, Math.round(amount * weakness * overdrive * bloodlust * custom));
-      enemy.hp -= damage;
+      const custom = CharacterRules.outgoing(this, element) * CardSystem.outgoing(this, enemy, element) * (enemy.analyzed > 0 ? 1.35 : 1) * (enemy.type === 'membrane' && enemy.shielded ? 0.5 : 1) * (['elite', 'boss'].includes(enemy.type) ? this.player.eliteDamage : 1);
+      const critical = CardSystem.crit(this);
+      const damage = Math.max(1, Math.round(amount * weakness * overdrive * bloodlust * custom * (critical ? this.player.critDamage : 1)));
+      let hpDamage = damage;
+      if (enemy.shield > 0) {
+        const beforeShield = enemy.shield;
+        const shieldDamage = damage * this.player.shieldBreak;
+        enemy.shield = Math.max(0, enemy.shield - shieldDamage);
+        hpDamage = enemy.shield > 0 ? 0 : Math.max(0, Math.round(damage * (1 - beforeShield / shieldDamage)));
+      }
+      enemy.hp -= hpDamage;
       enemy.hitFlash = 1;
       if (showText) {
-        this.damageTexts.push({ x: enemy.x + random(-4, 4), y: enemy.y - 15, value: damage, life: 0.65, color: weakness > 1 ? '#f2d58b' : '#d9e5e6' });
+        this.damageTexts.push({ x: enemy.x + random(-4, 4), y: enemy.y - 15, value: critical ? `暴击 ${damage}` : damage, life: 0.65, color: critical ? '#ffb07c' : weakness > 1 ? '#f2d58b' : '#d9e5e6' });
       }
       for (let i = 0; i < 3; i += 1) {
         this.particles.push({ x: enemy.x, y: enemy.y - 4, vx: random(-35, 35), vy: random(-45, 10), life: 0.3, maxLife: 0.3, color: ELEMENTS[element]?.color || '#87b978', size: 1.5 });
@@ -1129,6 +1152,7 @@
       }
       this.player.gold += Math.round((boss ? 200 : elite ? 45 : this.wave === 5 ? 6 : 4) * CharacterRules.goldMultiplier(this) * this.player.goldBonus * this.player.dailyGoldRate);
       CharacterRules.onKill(this, enemy);
+      CardSystem.onKill(this, enemy);
       this.gems.push({ x: enemy.x, y: enemy.y, value: boss ? 25 : elite ? 10 : 2, radius: 3, time: 0 });
       for (let i = 0; i < (elite ? 28 : 9); i += 1) {
         this.particles.push({ x: enemy.x, y: enemy.y - 4, vx: random(-75, 75), vy: random(-85, 45), life: random(0.25, 0.7), maxLife: 0.7, color: i % 3 ? '#765477' : '#e26673', size: random(1, 3) });
@@ -1155,7 +1179,7 @@
       if ((!ignoreInvulnerable && this.player.invulnerable > 0) || this.mode !== 'playing') return;
       if (this.player.character === 'waterbug' && element === 5) amount *= 1.05;
       if (this.player.character === 'waterbug' && element === 4) amount *= 1.1;
-      amount = CharacterRules.incoming(this, amount, element, attacker) * CharacterRules.defenseMultiplier(this);
+      amount = CardSystem.incoming(this, CharacterRules.incoming(this, amount, element, attacker) * CharacterRules.defenseMultiplier(this), element);
       if (this.player.barrier > 0 && amount > 0) {
         const absorbed = Math.min(this.player.barrier, amount);
         this.player.barrier -= absorbed;
@@ -1175,12 +1199,14 @@
       this.flash = 0.45;
       this.audio.hit();
       this.damageTexts.push({ x: this.player.x, y: this.player.y - 25, value: `-${Math.round(amount)}`, life: 0.7, color: '#f27a86' });
-      if (!ignoreInvulnerable) CharacterRules.onHurt(this, attacker, amount);
+      if (!ignoreInvulnerable) {
+        CharacterRules.onHurt(this, attacker, amount);
+        CardSystem.onHurt(this, attacker, amount);
+      }
       if (this.player.hp <= 0) {
-        if (this.player.character === 'waterbug') {
-          if (this.random() < this.player.reviveChance) this.triggerPassive();
-          else this.die();
-        } else if (this.player.character === 'firebug' && !this.player.passiveUsed) this.triggerPassive();
+        if (this.player.character === 'waterbug' && this.random() < this.player.reviveChance) this.triggerPassive();
+        else if (this.player.character === 'firebug' && !this.player.passiveUsed) this.triggerPassive();
+        else if (CardSystem.revive(this)) return;
         else this.die();
       }
     }
@@ -1191,6 +1217,8 @@
       this.player.hp = this.player.maxHp * 0.5;
       this.player.invulnerable = 2;
       if (water) {
+        this.player.revives += 1;
+        this.player.passiveRevives = (this.player.passiveRevives || 0) + 1;
         this.player.reviveChance = Math.max(0, this.player.reviveChance - 0.05);
         this.toast(`肉毁魂生 · 下次成功率 ${Math.round(this.player.reviveChance * 100)}%`);
       } else {
@@ -1282,9 +1310,10 @@
       const id = this.player.character;
       const stats = this.characterStats(id);
       stats.runs += 1;
-      stats.unlocked = Math.min(27, stats.runs);
+      stats.unlocked = Math.min(31, stats.runs);
       stats.kills += this.player.kills;
       stats.revives += this.player.revives;
+      stats.passiveRevives = (stats.passiveRevives || 0) + (this.player.passiveRevives || 0);
       stats.goldSpent += this.player.goldSpent;
       stats.healing += this.player.healing;
       stats.bestWave = Math.max(stats.bestWave, this.wave);
@@ -1316,10 +1345,13 @@
         if (this.selectedMap === 'ward' && this.player.pollutionHits === 0) global.cleanWardClears += 1;
       }
       global.upgradeChoices += this.player.upgradeChoices;
+      global.cardCollection ||= {};
+      for (const cardId of this.player.cardHistory) global.cardCollection[cardId] = (global.cardCollection[cardId] || 0) + 1;
       if (this.player.resonance && !global.resonanceCharacters.includes(id)) global.resonanceCharacters.push(id);
       global.eliteKills += this.player.eliteKills;
       global.stormKills += this.player.stormKills;
       global.blastKills += this.player.blastKills;
+      global.activeCasts = (global.activeCasts || 0) + (this.player.activeCasts || 0);
       if (this.player.baseClear && this.player.damageHits === 0) global.noHitClears += 1;
       for (const [specimenId, record] of Object.entries(this.runBestiary)) {
         if (!global.bestiary[specimenId]) global.bestiary[specimenId] = { seen: 0, kills: 0 };
@@ -1376,7 +1408,7 @@
         'four-maps': global.mapsCompleted.length,
         'specimen-complete': this.discoveredCount(),
         'no-hit': global.noHitClears,
-        'chain-reaction': global.blastKills
+        'chain-reaction': global.activeCasts
       };
       return values[id] || 0;
     }
@@ -1399,7 +1431,7 @@
 
     easterEggUnlocked(id, stats) {
       if (id === 'firebug') return stats.lastLevel >= 80 && stats.lastLevel <= 89;
-      if (id === 'waterbug') return stats.revives >= 5;
+      if (id === 'waterbug') return (stats.passiveRevives || 0) >= 5;
       if (id === 'chinanyou') return stats.runs >= 10 && stats.lastLevel <= 50;
       if (id === 'luoluo') return stats.runs >= 10 && stats.revives >= 4 && stats.lastLevel < 30;
       if (id === 'kuiwu') return stats.bestWave >= 28 && stats.kills >= 2000;
@@ -1436,19 +1468,27 @@
       this.player.xp -= this.player.nextXp;
       this.player.level += 1;
       this.player.nextXp = Math.floor(10 + this.player.level * 5.5);
+      if (this.player.levelHeal > 0) CardSystem.heal(this, this.player.maxHp * this.player.levelHeal);
       this.audio.level();
+      this.player.rerollReady = this.player.rerollUnlocked;
+      this.presentUpgrades();
+      this.setMode('levelup');
+    }
+
+    presentUpgrades() {
       const upgrades = this.shuffledUpgrades().slice(0, 3);
       const container = $('upgrade-cards');
       container.replaceChildren();
       upgrades.forEach((upgrade, index) => {
         const button = document.createElement('button');
-        button.className = 'upgrade-card';
+        button.className = `upgrade-card ${upgrade.rarity || 'role'}`;
         button.innerHTML = `<span class="number">0${index + 1} / DATA CARD</span><div class="upgrade-glyph"><span>${upgrade.glyph}</span></div><h3>${upgrade.name}</h3><p>${upgrade.description}</p><small>${upgrade.tag}</small>`;
         button.addEventListener('click', () => {
           if (this.mode !== 'levelup') return;
           container.querySelectorAll('button').forEach((card) => { card.disabled = true; });
           upgrade.apply(this.player);
           this.player.upgradeChoices += 1;
+          this.player.rerollReady = false;
           if (upgrade.role) {
             this.player.roleCardCount += 1;
             if (this.player.roleCardCount === 3) this.triggerResonance();
@@ -1459,7 +1499,15 @@
         });
         container.appendChild(button);
       });
-      this.setMode('levelup');
+      $('reroll-button').classList.toggle('hidden', !this.player.rerollReady);
+      $('reroll-button').disabled = !this.player.rerollReady;
+    }
+
+    rerollDraft() {
+      if (this.mode !== 'levelup' || !this.player.rerollReady) return;
+      this.player.rerollReady = false;
+      this.presentUpgrades();
+      this.toast('候选已重掷 · 本次不可再次重抽');
     }
 
     triggerResonance() {
@@ -1482,20 +1530,6 @@
 
     shuffledUpgrades() {
       const upgrades = [
-        { name: '枪口校准', glyph: 'ATK', tag: '攻击强化', description: '普攻与技能基础伤害提高 20%。', apply: (p) => { p.attack *= 1.2; } },
-        { name: '快速装填', glyph: 'SPD', tag: '频率强化', description: '自动普攻间隔缩短 12%。', available: (p) => p.attackInterval > 0.2, apply: (p) => { p.attackInterval = Math.max(0.2, p.attackInterval * 0.88); } },
-        { name: '高能电池', glyph: 'CD', tag: '技能强化', description: '技能冷却时间缩短 10%。', available: (p) => p.cooldownRate > 0.65, apply: (p) => { p.cooldownRate = Math.max(0.65, p.cooldownRate * 0.9); } },
-        { name: '轻装上阵', glyph: 'MOV', tag: '机动强化', description: '移动速度提高 12%。', available: (p) => p.speed < 170, apply: (p) => { p.speed = Math.min(170, p.speed * 1.12); } },
-        { name: '生命维持', glyph: 'HP', tag: '生存强化', description: '最大生命增加 25，并立即回复 25。', apply: (p) => { p.maxHp += 25; p.hp = Math.min(p.maxHp, p.hp + 25); } },
-        { name: '数据磁场', glyph: 'MAG', tag: '拾取强化', description: '经验拾取范围增加 28。', apply: (p) => { p.pickupRange += 28; } },
-        { name: '交叉火力', glyph: '+1', tag: '稀有强化', description: '每次自动普攻额外发射一枚弹道。', available: (p) => p.multishot < 5, apply: (p) => { p.multishot += 1; } },
-        { name: '血样回收', glyph: 'VAM', tag: '稀有强化', description: '获得 2% 伤害吸血。', available: (p) => (p.upgrades.commonLifesteal || 0) < 4, apply: (p) => { p.lifesteal += 0.02; p.upgrades.commonLifesteal = (p.upgrades.commonLifesteal || 0) + 1; } },
-        { name: '处决协议', glyph: 'EXE', tag: '猎杀强化', description: '对精英与 Boss 的伤害提高 20%，最多 3 层。', available: (p) => (p.upgrades.eliteHunter || 0) < 3, apply: (p) => { p.eliteDamage += 0.2; p.upgrades.eliteHunter = (p.upgrades.eliteHunter || 0) + 1; } },
-        { name: '余烬扩散', glyph: 'AOE', tag: '连锁强化', description: '普通怪被战斗击杀时，对周围造成 35% 攻击的火焰伤害，最多 3 层。', available: (p) => p.killBlast < 3, apply: (p) => { p.killBlast += 1; } },
-        { name: '磁场脉冲', glyph: 'NOVA', tag: '自动强化', description: '每 6 秒释放 85 范围脉冲，造成 80% 攻击伤害，最多 3 层。', available: (p) => p.novaLevel < 3, apply: (p) => { p.novaLevel += 1; p.novaTimer = Math.min(p.novaTimer, 1); } },
-        { name: '相位屏障', glyph: 'SHD', tag: '防护强化', description: '每波开始获得 15 点屏障，选卡时立即充能，最多 3 层。', available: (p) => (p.upgrades.barrier || 0) < 3, apply: (p) => { p.barrierMax += 15; p.barrier = p.barrierMax; p.upgrades.barrier = (p.upgrades.barrier || 0) + 1; } },
-        { name: '赏金猎人', glyph: 'G+', tag: '经济强化', description: '击杀金币提高 25%，最多 3 层。', available: (p) => (p.upgrades.goldHunter || 0) < 3, apply: (p) => { p.goldBonus += 0.25; p.upgrades.goldHunter = (p.upgrades.goldHunter || 0) + 1; } },
-        { name: '经验合约', glyph: 'XP', tag: '成长强化', description: '经验获取提高 15%，最多 3 层。', available: (p) => (p.upgrades.xpContract || 0) < 3, apply: (p) => { p.xpRate *= 1.15; p.upgrades.xpContract = (p.upgrades.xpContract || 0) + 1; } },
         { role: 'firebug', unique: 'prism', name: '棱镜弹仓', glyph: '24', tag: '火虫专属', description: '双枪由 18 发增至 24 发，扩大六属覆盖。', apply: (p) => { p.dualCount = 24; p.upgrades.prism = true; } },
         { role: 'firebug', unique: 'fuel', name: '助燃剂', glyph: '6S', tag: '火虫专属', description: '焰爆燃烧由 4 秒延长至 6 秒。', apply: (p) => { p.burnDuration = 6; p.upgrades.fuel = true; } },
         { role: 'firebug', unique: 'thunder', name: '雷痕', glyph: '×8', tag: '火虫专属', description: '刺入伤害提高，贯穿目标由 5 个增至 8 个。', apply: (p) => { p.pierceDamage = 2.2; p.pierceCount = 8; p.upgrades.thunder = true; } },
@@ -1527,21 +1561,8 @@
         { role: 'shumo', unique: 'fun', name: '恶趣味', glyph: '+2S', tag: '书墨专属', description: '引诱倒戈持续时间由 6 秒提高至 8 秒。', apply: (p) => { p.charmDuration = 8; p.upgrades.fun = true; } },
         { role: 'shumo', unique: 'fireworks', name: '烟火大会', glyph: '-3S', tag: '书墨专属', description: '黑色烟火的触发间隔由 10 秒缩短至 7 秒。', apply: (p) => { p.blackFireInterval = 7; p.upgrades.fireworks = true; } }
       ];
-      const eligible = upgrades.filter((upgrade) => (!upgrade.role || upgrade.role === this.player.character) && (!upgrade.unique || !this.player.upgrades[upgrade.unique]) && (!upgrade.available || upgrade.available(this.player)));
-      const characterCards = eligible.filter((upgrade) => upgrade.role);
-      const generalCards = eligible.filter((upgrade) => !upgrade.role);
-      const attackNames = ['枪口校准', '快速装填', '高能电池', '交叉火力', '处决协议', '余烬扩散', '磁场脉冲'];
-      const supportNames = ['生命维持', '轻装上阵', '数据磁场', '血样回收', '相位屏障', '赏金猎人', '经验合约'];
-      const attackCards = generalCards.filter((upgrade) => attackNames.includes(upgrade.name));
-      const supportCards = generalCards.filter((upgrade) => supportNames.includes(upgrade.name));
-      const picks = [];
-      if (characterCards.length) picks.push(characterCards[Math.floor(this.random() * characterCards.length)]);
-      for (const pool of [attackCards, supportCards]) {
-        if (pool.length) picks.push(pool[Math.floor(this.random() * pool.length)]);
-      }
-      const fallback = this.shuffle(generalCards.filter((upgrade) => !picks.includes(upgrade)));
-      picks.push(...fallback.slice(0, 3 - picks.length));
-      return this.shuffle(picks);
+      const roleCards = upgrades.filter((upgrade) => upgrade.role === this.player.character && !this.player.upgrades[upgrade.unique]);
+      return CardSystem.draft(this, roleCards);
     }
 
     shuffle(items) {
@@ -1709,14 +1730,23 @@
       $('flame-name').textContent = character.flame;
       $('auto-skill-name').textContent = character.auto;
       $('pierce-cooldown').textContent = this.player.pierceTimer > 0 ? `${character.autoElement} · ${this.player.pierceTimer.toFixed(1)}s` : `${character.autoElement} · 就绪`;
-      this.updateSkillHUD('dual', this.player.dualCooldown, character.qCooldown * this.player.cooldownRate);
-      this.updateSkillHUD('flame', this.player.flameCooldown, character.eCooldown * this.player.cooldownRate);
+      this.updateSkillHUD('dual', this.player.dualCooldown, CardSystem.cooldown(this, character.qCooldown));
+      this.updateSkillHUD('flame', this.player.flameCooldown, CardSystem.cooldown(this, character.eCooldown));
+      const active = CardSystem.activeCard(this);
+      $('skill-r').classList.toggle('hidden', !active);
+      if (active) {
+        $('ability-name').textContent = active.name;
+        $('skill-r').setAttribute('aria-label', `释放主动异能：${active.name}`);
+        $('skill-r').classList.toggle('ready', this.player.activeCooldown <= 0);
+        $('skill-r').querySelector('.cooldown').textContent = this.player.activeCooldown > 0 ? this.player.activeCooldown.toFixed(this.player.activeCooldown < 3 ? 1 : 0) : '';
+        $('skill-r').querySelector('.cooldown-mask').style.transform = `scaleY(${clamp(this.player.activeCooldown / CardSystem.cooldown(this, active.cooldown), 0, 1)})`;
+      }
       $('passive-banner').classList.toggle('hidden', this.player.overdrive <= 0);
       $('overdrive-time').textContent = this.player.overdrive.toFixed(1);
       const elite = this.enemies.find((enemy) => enemy.type === 'boss' && !enemy.dead) || this.enemies.find((enemy) => enemy.type === 'elite' && !enemy.dead);
       $('elite-hud').classList.toggle('hidden', !elite);
       if (elite) {
-        $('elite-name').textContent = elite.type === 'boss' ? `${elite.variant === 'cultivator' ? '主培育体 · 茧心' : '零号畸变体'} / PHASE ${elite.phase}` : '畸变监视者';
+        $('elite-name').textContent = `${elite.type === 'boss' ? `${elite.variant === 'cultivator' ? '主培育体 · 茧心' : '零号畸变体'} / PHASE ${elite.phase}` : '畸变监视者'}${elite.shield > 0 ? ` · 护盾 ${Math.ceil(elite.shield)}` : ''}`;
         $('elite-health').style.width = `${Math.max(0, elite.hp / elite.maxHp * 100)}%`;
       }
     }
@@ -1776,8 +1806,8 @@
         return sum + current.unlocked + current.achievements.length + (current.egg ? 1 : 0);
       }, 0);
       const characterTotal = unlocked + stats.achievements.length + (stats.egg ? 1 : 0);
-      $('archive-count').textContent = `${total} / 300`;
-      $('archive-progress').textContent = `${characterTotal} / 30`;
+      $('archive-count').textContent = `${total} / 340`;
+      $('archive-progress').textContent = `${characterTotal} / 34`;
       $('archive-number').textContent = String(Object.keys(FIREBUG_ARCHIVE).indexOf(id) + 1).padStart(2, '0');
       $('archive-character-name').textContent = `${data.name} / ${data.realName}`;
       $('archive-character-stats').textContent = `训练 ${stats.runs} 局 · 击杀 ${stats.kills} · 最佳波次 ${stats.bestWave} · 复活 ${stats.revives}`;
@@ -1791,6 +1821,19 @@
         $('archive-character-stats').textContent = `永久保存 · 已遭遇 ${this.discoveredCount()} 种 · 累计清除 ${kills}`;
         $('archive-progress').textContent = `${this.discoveredCount()} / ${FIREBUG_BESTIARY.length}`;
       }
+      if (this.archiveSection === 'cards') {
+        const collected = Object.keys(this.globalStats().cardCollection).length;
+        $('archive-number').textContent = 'Σ';
+        $('archive-character-name').textContent = '公共卡牌收集 / CARD ARCHIVE';
+        $('archive-character-stats').textContent = `普通 168 · 至臻 95 · 主动 125 · 被动 114`;
+        $('archive-progress').textContent = `${collected} / ${FIREBUG_CARDS.length}`;
+      }
+      if (this.archiveSection === 'world') {
+        $('archive-number').textContent = 'N';
+        $('archive-character-name').textContent = '纳兹瑞安 / WORLD ARCHIVE';
+        $('archive-character-stats').textContent = '训练场外部世界、主脑、狂潮、货币与考核';
+        $('archive-progress').textContent = `${FIREBUG_WORLD.length} 章`;
+      }
 
       if (this.archiveSection === 'specimens') {
         const bestiary = this.globalStats().bestiary;
@@ -1799,6 +1842,15 @@
           const discovered = record.seen > 0;
           return `<article class="archive-entry specimen-entry ${discovered ? '' : 'locked'}"><span class="specimen-index">${String(index + 1).padStart(2, '0')}</span><div><small>${entry.family} / SPECIMEN</small><h3>${discovered ? entry.name : '未识别样本'}</h3><p>${discovered ? entry.description : '在训练中遭遇该样本后收录详细资料。'}</p></div><span class="specimen-kills">${discovered ? `遭遇 ${record.seen} · 清除 ${record.kills}` : '未收录'}</span></article>`;
         }).join('');
+      } else if (this.archiveSection === 'cards') {
+        const collection = this.globalStats().cardCollection;
+        $('archive-list').innerHTML = FIREBUG_CARDS.map((card) => {
+          const count = collection[card.id] || 0;
+          const category = CardSystem.CATEGORY[card.category];
+          return `<article class="archive-entry card-${category.className} ${count ? '' : 'locked'}"><small>${category.tag} / ${card.id}</small><h3>${count ? `${card.icon} ${card.name}` : '未发现卡牌'}</h3><p>${count ? card.description : '在升级三选一中获得后收录卡面与效果。'}</p><span class="card-meta">${count ? `累计获得 ${count} 次${card.cooldown ? ` · CD ${card.cooldown}s` : ''}` : '未收录'}</span></article>`;
+        }).join('');
+      } else if (this.archiveSection === 'world') {
+        $('archive-list').innerHTML = FIREBUG_WORLD.map((entry, index) => `<article class="archive-entry world-entry"><small>WORLD ${String(index + 1).padStart(2, '0')}</small><h3>${entry.title}</h3>${entry.paragraphs.map((paragraph) => `<p class="entry-text">${paragraph}</p>`).join('')}</article>`).join('');
       } else if (this.archiveSection === 'training') {
         $('archive-list').innerHTML = FIREBUG_TRAINING_ACHIEVEMENTS.map((entry) => {
           const progress = this.trainingAchievementProgress(entry.id);
@@ -1993,6 +2045,7 @@
       const sprite = this.playerSprite().frame(this.player.facing, animationFrame);
       context.save();
       if (this.player.invulnerable > 0 && Math.floor(this.player.invulnerable * 12) % 2 === 0) context.globalAlpha = 0.48;
+      if (this.player.stealth > 0) context.globalAlpha = 0.28;
       if (this.player.overdrive > 0) {
         context.shadowColor = '#e6be72';
         context.shadowBlur = 12;
@@ -2010,6 +2063,15 @@
         context.beginPath();
         context.ellipse(point.x, point.y - 18, 18, 27, 0, 0, TAU);
         context.stroke();
+      }
+      if (this.player.orbitTime > 0) {
+        context.fillStyle = '#d5b7ef';
+        for (let index = 0; index < this.player.orbitCount; index += 1) {
+          const angle = this.player.orbitAngle + index / this.player.orbitCount * TAU;
+          const x = point.x + Math.cos(angle) * 31;
+          const y = point.y - 13 + Math.sin(angle) * 18;
+          context.save(); context.translate(x, y); context.rotate(angle); context.fillRect(-1, -5, 3, 10); context.restore();
+        }
       }
     }
 
@@ -2037,6 +2099,7 @@
         context.restore();
       }
       context.save();
+      if (enemy.spirit) context.globalAlpha = 0.55;
       if (enemy.hitFlash > 0 || ['spitter', 'sniper', 'splitter', 'mite'].includes(enemy.type) || (boss && (enemy.phase === 3 || enemy.variant === 'cultivator'))) {
         const brightness = `brightness(${1 + enemy.hitFlash * 2.5})`;
         context.filter = brightness;
@@ -2058,6 +2121,10 @@
         context.drawImage(sprite, -12 * scale, -5 * scale, 24 * scale, 24 * scale);
       }
       context.restore();
+      if (enemy.shield > 0) {
+        context.strokeStyle = 'rgba(130,220,232,.75)';
+        context.beginPath(); context.ellipse(point.x, point.y - 20, boss ? 29 : 20, boss ? 37 : 26, 0, 0, TAU); context.stroke();
+      }
       if (!CharacterRules.weakHidden(this)) {
         context.fillStyle = ELEMENTS[enemy.weak].color;
         context.fillRect(Math.round(point.x) - 1, Math.round(point.y) - (boss ? 68 : heavy ? 48 : 28), 3, 3);

@@ -6,6 +6,12 @@
   const trainingAchievements = window.FIREBUG_TRAINING_ACHIEVEMENTS || [];
   const bestiary = window.FIREBUG_BESTIARY || [];
   const dailyModifiers = window.FIREBUG_DAILY_MODIFIERS || [];
+  const publicCards = window.FIREBUG_CARDS || [];
+  const worldEntries = window.FIREBUG_WORLD || [];
+  const cardCategories = {
+    normal: { name: '普通强化', className: 'normal' }, premium: { name: '至臻卡', className: 'premium' },
+    active: { name: '主动异能', className: 'active' }, passive: { name: '被动异能', className: 'passive' }
+  };
   const characterEntries = Object.entries(characters);
   const $ = (id) => document.getElementById(id);
 
@@ -53,6 +59,29 @@
     $('daily-modifier-grid').innerHTML = dailyModifiers.map((entry, index) => `
       <article class="training-record"><span>${String(index + 1).padStart(2, '0')}</span><div><h3>${escapeHTML(entry.name)}</h3><p>${escapeHTML(entry.description)}</p></div><b>DAILY</b></article>
     `).join('');
+  }
+
+  function renderWorldAndCards() {
+    $('world-grid').innerHTML = worldEntries.map((entry, index) => `
+      <article class="training-record world-record"><span>${String(index + 1).padStart(2, '0')}</span><div><h3>${escapeHTML(entry.title)}</h3><p>${entry.paragraphs.map(escapeHTML).join('<br><br>')}</p></div><b>WORLD</b></article>
+    `).join('');
+    $('card-grid').innerHTML = publicCards.map((card, index) => {
+      const category = cardCategories[card.category];
+      return `<article class="training-record card-record card-${category.className}" data-category="${card.category}"><span>${String(index + 1).padStart(3, '0')}</span><div><h3>${escapeHTML(card.icon)} ${escapeHTML(card.name)}</h3><p>${escapeHTML(card.description)}</p></div><b>${escapeHTML(category.name)}${card.cooldown ? `<br>${card.cooldown}s` : ''}<br>${escapeHTML(card.id)}</b></article>`;
+    }).join('');
+    filterCards();
+  }
+
+  function filterCards() {
+    const query = $('card-search').value.trim().toLocaleLowerCase();
+    const category = $('card-category').value;
+    let matches = 0;
+    document.querySelectorAll('#card-grid .card-record').forEach((record) => {
+      const visible = (!category || record.dataset.category === category) && (!query || record.textContent.toLocaleLowerCase().includes(query));
+      record.hidden = !visible;
+      if (visible) matches += 1;
+    });
+    $('card-search-count').textContent = query || category ? `${matches} 项` : '';
   }
 
   function renderTraining() {
@@ -245,7 +274,7 @@
     ]));
 
     $('archive-content').innerHTML = `
-      <header class="archive-identity"><span>${String(index + 1).padStart(2, '0')}</span><div><h3>${escapeHTML(data.name)}<small>${escapeHTML(data.realName)}</small></h3><p>30 项原始档案内容 · 另含 ${data.death.length + 2} 条死亡与复活文案</p></div></header>
+      <header class="archive-identity"><span>${String(index + 1).padStart(2, '0')}</span><div><h3>${escapeHTML(data.name)}<small>${escapeHTML(data.realName)}</small></h3><p>34 项原始档案内容 · 另含 ${data.death.length + 2} 条死亡与复活文案</p></div></header>
       ${groups.join('')}<p id="archive-empty" class="archive-empty" hidden>当前人物没有匹配的内容。</p>
     `;
     $('archive-search').value = '';
@@ -297,9 +326,12 @@
 
   renderCharacters();
   renderLiveData();
+  renderWorldAndCards();
   renderTraining();
   setupArchives();
   $('rule-search').addEventListener('input', filterRules);
+  $('card-search').addEventListener('input', filterCards);
+  $('card-category').addEventListener('change', filterCards);
   window.addEventListener('hashchange', scrollToLocationHash);
   loadManual();
 })();

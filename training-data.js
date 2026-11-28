@@ -15,6 +15,6 @@
     { id: 'four-maps', name: '全域巡访', description: '分别完成四张地图的基础训练。', target: 4 },
     { id: 'specimen-complete', name: '完整标本库', description: '遭遇并收录全部 12 种样本、精英与 Boss。', target: 12 },
     { id: 'no-hit', name: '无损记录', description: '未受到攻击伤害并完成一次基础训练。', target: 1 },
-    { id: 'chain-reaction', name: '连锁清扫', description: '通过余烬扩散累计清除 25 个样本。', target: 25 }
+    { id: 'chain-reaction', name: '异能回响', description: '累计释放 25 次主动异能。', target: 25 }
   ];
 })();

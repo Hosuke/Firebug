@@ -38,7 +38,7 @@ def main():
         egg_match = re.search(r'<div class="egg"><div class="n">(.*?)</div><div class="x">(.*?)</div><div class="c">(.*?)</div></div>', section, re.S)
         death = matches(r'<div class="dl"><div class="tg">(.*?)</div><div class="tx">(.*?)</div></div>', section)
         revive_match = re.search(r'<div class="dr"><b>[^<]+</b>：(.*?)<br><b>[^<]+</b>：(.*?)</div>', section, re.S)
-        if len(details) != 3 or len(profile) != 24 or len(achievements) != 2 or not egg_match or not revive_match:
+        if len(details) != 3 or len(profile) != 28 or len(achievements) != 2 or not egg_match or not revive_match:
             raise ValueError(f'{name}: invalid archive counts details={len(details)} profile={len(profile)} achievements={len(achievements)}')
         output[character_id] = {
             'name': name,
@@ -54,8 +54,8 @@ def main():
     if len(output) != 10:
         raise ValueError(f'Expected 10 characters, got {len(output)}')
     total = sum(len(character['details']) + len(character['profile']) + len(character['achievements']) + 1 for character in output.values())
-    if total != 300:
-        raise ValueError(f'Expected 300 entries, got {total}')
+    if total != 340:
+        raise ValueError(f'Expected 340 entries, got {total}')
     payload = json.dumps(output, ensure_ascii=False, indent=2)
     Path(sys.argv[2]).write_text(f'window.FIREBUG_ARCHIVE = {payload};\n', encoding='utf-8')
     print(f'Imported {len(output)} characters and {total} archive entries')

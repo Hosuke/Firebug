@@ -424,3 +424,37 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 .health-line strong.barrier-readout { width: 82px; font-size: 8px; }
 @media (pointer: coarse) { .garden-hud { top: 68px; right: 12px; width: 142px; } .daily-strip { margin-top: 5px; } }
 @media (max-height: 700px) { .daily-strip { min-height: 36px; } .daily-strip div small { display: none; } }
+
+.upgrade-card.premium { border-color: #6685c9; background: linear-gradient(150deg, rgba(28, 39, 70, .98), rgba(10, 15, 29, .98)); }
+.upgrade-card.active { border-color: #a65067; background: linear-gradient(150deg, rgba(56, 26, 38, .98), rgba(19, 12, 20, .98)); }
+.upgrade-card.passive { border-color: #8b65af; background: linear-gradient(150deg, rgba(40, 25, 55, .98), rgba(15, 11, 23, .98)); }
+.upgrade-card.premium small { color: #a9c7ff; }
+.upgrade-card.active small { color: #ff9cae; }
+.upgrade-card.passive small { color: #d0a9ef; }
+.upgrade-card .upgrade-glyph { font-family: sans-serif; font-size: 22px; }
+.reroll-button { display: block; margin: 18px auto 0; padding: 10px 18px; border: 1px solid #7d68a7; background: rgba(38, 25, 54, .9); color: #d4b7f0; font-size: 10px; }
+.reroll-button small { margin-left: 12px; color: #8f7ca9; font: 8px ui-monospace, monospace; }
+.ability-skill { border-color: #9b536c; }
+.ability-icon { position: absolute; left: 50%; top: 13px; width: 19px; height: 19px; margin-left: -9px; border: 1px solid #e894b2; transform: rotate(45deg); box-shadow: inset 0 0 9px rgba(255, 94, 140, .25), 0 0 9px rgba(255, 94, 140, .16); }
+.archive-section-tabs { overflow-x: auto; scrollbar-width: thin; }
+.archive-section-tabs button { flex: 0 0 auto; white-space: nowrap; }
+.archive-entry.card-normal { border-left-color: #52636b; }
+.archive-entry.card-premium { border-left-color: #6685c9; }
+.archive-entry.card-active { border-left-color: #a65067; }
+.archive-entry.card-passive { border-left-color: #8b65af; }
+.archive-entry .card-meta { display: block; margin-top: 7px; color: #8ea3aa; font: 8px ui-monospace, monospace; }
+.archive-entry.world-entry { border-left: 2px solid #c9ff52; }
+.archive-entry.world-entry p + p { margin-top: 10px; }
+@media (pointer: coarse) {
+  .bottom-hud .ability-skill { position: absolute; right: 0; bottom: 77px; }
+  .reroll-button { margin-top: 10px; }
+}
+
+@media (max-width: 650px) {
+  #levelup-screen .upgrade-cards { max-height: 70vh; margin-top: 76px; }
+  #levelup-screen .upgrade-card { min-height: 0; height: auto; padding: 13px 16px 29px; }
+  #levelup-screen .upgrade-card .upgrade-glyph { float: right; width: 36px; height: 36px; margin: 4px 0 8px 12px; font-size: 17px; }
+  #levelup-screen .upgrade-card h3 { margin-top: 12px; font-size: 14px; }
+  #levelup-screen .upgrade-card p { margin: 8px 0 0; font-size: 10px; line-height: 1.55; }
+  #levelup-screen .upgrade-card small { bottom: 10px; }
+}

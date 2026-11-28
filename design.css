@@ -224,3 +224,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visibl
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
+
+.world-record { align-items: start; }
+.world-record p { line-height: 1.85; }
+.card-record { align-items: start; }
+.card-record > b { max-width: 92px; text-align: right; line-height: 1.6; }
+.card-record.card-premium { border-color: #49649a; }
+.card-record.card-active { border-color: #844254; }
+.card-record.card-passive { border-color: #65467e; }
+.card-record.card-premium > b { color: #a9c7ff; }
+.card-record.card-active > b { color: #ff9cae; }
+.card-record.card-passive > b { color: #d0a9ef; }
+#card-category { min-height: 38px; padding: 0 9px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: 10px "PingFang SC", sans-serif; }
+@media (max-width: 650px) {
+  .card-record { grid-template-columns: 28px 1fr; }
+  .card-record > b { grid-column: 2; max-width: none; text-align: left; }
+  #card-category { margin-left: 6px; }
+}
