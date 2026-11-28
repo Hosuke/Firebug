@@ -320,8 +320,8 @@
   function onHurt(game, attacker, amount) {
     const player = game.player;
     if (!attacker || attacker.dead) return;
-    if (player.character === 'chinanyou' && Math.random() < player.charmChance) attacker.charmed = player.charmDuration + 2;
-    if (player.character === 'kuiwu' && Math.random() < player.reflectChance) rawDamage(game, attacker, amount);
+    if (player.character === 'chinanyou' && game.random() < player.charmChance) attacker.charmed = player.charmDuration + 2;
+    if (player.character === 'kuiwu' && game.random() < player.reflectChance) rawDamage(game, attacker, amount);
     if (player.character === 'chinanyou' && player.reflectShield > 0) rawDamage(game, attacker, amount);
   }
 

@@ -13,6 +13,10 @@
     ward: {
       id: 'ward', name: '零号病栋', english: 'WARD ZERO', weather: 'ward',
       description: '消毒灯区每 12 秒转移。灯区外积累污染，满值受到伤害；灯区内敌人移速降低。'
+    },
+    garden: {
+      id: 'garden', name: '沉默温室', english: 'SILENT CONSERVATORY', weather: 'garden',
+      description: '培养区每 12 秒轮换。活跃区内玩家持续回复，但普通怪物也会恢复并加速。'
     }
   };
 })();

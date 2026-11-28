@@ -396,3 +396,31 @@ button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 .training-progress { height: 4px; margin-top: 10px; background: #293a40; }
 .training-progress span { display: block; height: 100%; background: var(--acid); }
 @media (pointer: coarse) { .ward-hud { top: 68px; right: 12px; width: 112px; } .archive-section-tabs { overflow-x: auto; } .archive-section-tabs button { flex: 0 0 auto; padding-inline: 10px; } }
+
+.map-tabs { grid-template-columns: repeat(4, 1fr); }
+.daily-strip { display: grid; grid-template-columns: 82px 1fr 28px; align-items: center; gap: 8px; min-height: 43px; margin-top: 7px; padding: 5px 7px; border: 1px solid #263e48; background: rgba(8, 17, 23, .72); }
+.daily-strip.active { border-color: rgba(201, 255, 82, .55); background: rgba(201, 255, 82, .045); }
+.daily-strip button { padding: 0; border: 0; background: none; }
+#daily-button { text-align: left; }
+#daily-button span { display: block; color: var(--cyan); font-size: 10px; }
+#daily-button small { display: block; margin-top: 2px; color: #647e87; font: 7px ui-monospace, monospace; }
+.daily-strip.active #daily-button span { color: var(--acid); }
+.daily-strip > div { min-width: 0; border-left: 1px solid var(--line); padding-left: 8px; }
+.daily-strip strong, .daily-strip div small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.daily-strip strong { color: #a0b2b7; font-size: 8px; font-weight: 400; }
+.daily-strip div small { color: #56717b; font-size: 7px; }
+#share-daily-button { width: 28px; height: 28px; border: 1px solid #37515b; color: var(--acid); font: 15px ui-monospace, monospace; }
+.share-button { width: 100%; min-height: 38px; display: flex; align-items: center; justify-content: space-between; margin: 4px 0 8px; padding: 0 15px; border: 1px solid #49616a; background: rgba(126, 213, 223, .055); color: var(--cyan-bright); font-size: 11px; letter-spacing: 1px; }
+.share-button:hover { border-color: var(--acid); color: var(--acid); }
+.share-button small { color: #69818a; font: 8px ui-monospace, monospace; }
+.garden-hud { position: absolute; top: 76px; right: 24px; width: 160px; padding: 8px 10px; border-right: 2px solid #89c979; background: linear-gradient(90deg, transparent, rgba(21, 45, 32, .65)); text-align: right; }
+.garden-hud span, .garden-hud small { display: block; color: #718b7a; font-size: 8px; }
+.garden-hud strong { display: block; color: #a9d99a; font-size: 10px; font-weight: 400; }
+.specimen-entry { display: grid; grid-template-columns: 42px 1fr auto; gap: 12px; align-items: start; }
+.specimen-entry .specimen-index { color: #35515d; font: 24px ui-monospace, monospace; }
+.specimen-entry .specimen-kills { color: var(--cyan); font: 9px ui-monospace, monospace; white-space: nowrap; }
+.specimen-entry.locked .specimen-kills { color: #61747a; }
+.barrier-readout { color: var(--cyan); }
+.health-line strong.barrier-readout { width: 82px; font-size: 8px; }
+@media (pointer: coarse) { .garden-hud { top: 68px; right: 12px; width: 142px; } .daily-strip { margin-top: 5px; } }
+@media (max-height: 700px) { .daily-strip { min-height: 36px; } .daily-strip div small { display: none; } }

@@ -4,6 +4,8 @@
   const characters = window.FIREBUG_CHARACTERS || {};
   const archive = window.FIREBUG_ARCHIVE || {};
   const trainingAchievements = window.FIREBUG_TRAINING_ACHIEVEMENTS || [];
+  const bestiary = window.FIREBUG_BESTIARY || [];
+  const dailyModifiers = window.FIREBUG_DAILY_MODIFIERS || [];
   const characterEntries = Object.entries(characters);
   const $ = (id) => document.getElementById(id);
 
@@ -44,7 +46,17 @@
     `).join('');
   }
 
+  function renderLiveData() {
+    $('bestiary-grid').innerHTML = bestiary.map((entry, index) => `
+      <article class="training-record"><span>${String(index + 1).padStart(2, '0')}</span><div><h3>${escapeHTML(entry.name)}</h3><p>${escapeHTML(entry.description)}</p></div><b>${escapeHTML(entry.family)}</b></article>
+    `).join('');
+    $('daily-modifier-grid').innerHTML = dailyModifiers.map((entry, index) => `
+      <article class="training-record"><span>${String(index + 1).padStart(2, '0')}</span><div><h3>${escapeHTML(entry.name)}</h3><p>${escapeHTML(entry.description)}</p></div><b>DAILY</b></article>
+    `).join('');
+  }
+
   function renderTraining() {
+    $('training-total').textContent = `${String(trainingAchievements.length).padStart(2, '0')} RECORDS`;
     $('training-grid').innerHTML = trainingAchievements.map((achievement, index) => `
       <article class="training-record">
         <span>${String(index + 1).padStart(2, '0')}</span>
@@ -284,6 +296,7 @@
   }
 
   renderCharacters();
+  renderLiveData();
   renderTraining();
   setupArchives();
   $('rule-search').addEventListener('input', filterRules);

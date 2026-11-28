@@ -84,10 +84,13 @@
       this.fps = 60;
       this.decor = this.createDecor();
       this.meta = this.loadMeta();
+      const requestedDaily = new URLSearchParams(window.location.search).get('daily');
+      this.dailyActive = FirebugLive.validDailyKey(requestedDaily);
+      this.dailyInfo = FirebugLive.dailyInfo(this.dailyActive ? requestedDaily : undefined);
       const savedCharacter = localStorage.getItem('firebug-selected-character');
       this.selectedCharacter = FIREBUG_CHARACTERS[savedCharacter] ? savedCharacter : 'firebug';
       const savedMap = localStorage.getItem('firebug-selected-map');
-      this.selectedMap = FIREBUG_MAPS[savedMap] ? savedMap : 'standard';
+      this.selectedMap = this.dailyActive ? this.dailyInfo.map : FIREBUG_MAPS[savedMap] ? savedMap : 'standard';
       this.archiveCharacter = this.selectedCharacter;
       this.archiveSection = 'records';
       this.toastTimer = null;
@@ -98,6 +101,7 @@
       this.updateArchive();
       this.updateCharacterSelect();
       this.updateMapSelect();
+      this.updateDailyPanel();
       this.setMode('start');
       requestAnimationFrame((time) => this.loop(time));
     }
@@ -142,6 +146,10 @@
         eliteKills: this.meta.global.eliteKills || 0,
         stormKills: this.meta.global.stormKills || 0,
         bestWave: this.meta.global.bestWave || 0,
+        bestiary: this.meta.global.bestiary || {},
+        daily: this.meta.global.daily || { runs: 0, clears: 0, bestWave: 0, clearedDays: [], currentStreak: 0, maxStreak: 0, lastClearKey: '', bestByDay: {} },
+        noHitClears: this.meta.global.noHitClears || 0,
+        blastKills: this.meta.global.blastKills || 0,
         achievements: this.meta.global.achievements || []
       });
     }
@@ -164,9 +172,61 @@
 
     character() { return FIREBUG_CHARACTERS[this.selectedCharacter]; }
     map() { return FIREBUG_MAPS[this.selectedMap]; }
+    random() { return this.runRandom ? this.runRandom() : Math.random(); }
+    randomRange(min, max) { return min + this.random() * (max - min); }
+
+    discoveredCount() {
+      return FIREBUG_BESTIARY.filter((entry) => (this.globalStats().bestiary[entry.id]?.seen || 0) > 0).length;
+    }
+
+    toggleDaily() {
+      if (this.mode !== 'start') return;
+      this.dailyActive = !this.dailyActive;
+      if (this.dailyActive) {
+        this.dailyInfo = FirebugLive.dailyInfo();
+        this.selectedMap = this.dailyInfo.map;
+      }
+      const url = new URL(window.location.href);
+      if (this.dailyActive) url.searchParams.set('daily', this.dailyInfo.key);
+      else url.searchParams.delete('daily');
+      history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+      this.resetRun();
+      this.updateMapSelect();
+      this.updateDailyPanel();
+    }
+
+    updateDailyPanel() {
+      const info = this.dailyInfo;
+      const daily = this.globalStats().daily;
+      $('daily-strip').classList.toggle('active', this.dailyActive);
+      $('daily-key').textContent = info.key;
+      $('daily-modifiers').textContent = `${this.map().name} · ${info.modifiers.map((entry) => entry.name).join('＋')}`;
+      $('daily-status').textContent = this.dailyActive ? `已接入 · 连续归档 ${daily.currentStreak || 0} 天 · 点击退出` : `固定地图与两项协议 · 已完成 ${daily.clears || 0} 次`;
+      $('daily-button').querySelector('span').textContent = this.dailyActive ? '退出每日' : '每日挑战';
+      $('start-button').querySelector('span').textContent = this.dailyActive ? '开始每日挑战' : '开始训练';
+      $('wave-label').textContent = this.dailyActive ? '每日挑战波次' : '当前波次';
+      document.querySelectorAll('[data-map]').forEach((button) => button.setAttribute('aria-disabled', String(this.dailyActive)));
+    }
+
+    applyDailyModifiers() {
+      if (!this.dailyActive) return;
+      const player = this.player;
+      for (const modifier of this.dailyInfo.modifiers) {
+        if (modifier.id === 'rapid') player.attackInterval *= 0.85;
+        if (modifier.id === 'dense') player.xpRate *= 1.3;
+        if (modifier.id === 'glass') { player.attack *= 1.25; player.damageTaken *= 1.15; }
+        if (modifier.id === 'magnet') player.pickupRange += 45;
+        if (modifier.id === 'reserve') { player.maxHp += 30; player.hp += 30; }
+        if (modifier.id === 'bounty') player.dailyGoldRate = 1.5;
+      }
+    }
 
     selectMap(id) {
       if (this.mode !== 'start' || !FIREBUG_MAPS[id]) return;
+      if (this.dailyActive) {
+        this.toast('每日挑战地图已由当日协议固定');
+        return;
+      }
       this.selectedMap = id;
       localStorage.setItem('firebug-selected-map', id);
       this.resetRun();
@@ -214,6 +274,7 @@
     }
 
     resetRun() {
+      this.runRandom = this.dailyActive ? FirebugLive.seededRandom(this.dailyInfo.seed) : null;
       const character = this.character();
       this.touchMove.x = 0;
       this.touchMove.y = 0;
@@ -223,7 +284,8 @@
         level: 1, xp: 0, nextXp: 13,
         gold: 0, kills: 0, revives: 0, goldSpent: 0, healing: 0,
         upgradeChoices: 0, roleCardCount: 0, resonance: false, baseClear: false,
-        pollutionHits: 0, stormKills: 0, eliteKills: 0,
+        pollutionHits: 0, stormKills: 0, eliteKills: 0, damageHits: 0, blastKills: 0,
+        barrier: 0, barrierMax: 0, eliteDamage: 1, killBlast: 0, novaLevel: 0, novaTimer: 6, goldBonus: 1, dailyGoldRate: 1,
         shootTimer: 0.2, pierceTimer: character.autoCooldown,
         attackInterval: character.interval, cooldownRate: 1, pickupRange: 55,
         multishot: 1, lifesteal: 0,
@@ -236,6 +298,7 @@
         facing: 0, animationTime: 0, moving: false
       };
       CharacterRules.prepare(this);
+      this.applyDailyModifiers();
       this.camera = { x: 0, y: 0 };
       this.enemies = [];
       this.projectiles = [];
@@ -249,6 +312,8 @@
       this.weatherTimer = 8;
       this.weatherFlash = 0;
       this.wardZone = { x: 0, y: 0, nextX: 170, nextY: 0, time: 0, pollution: 0, grace: 0 };
+      this.garden = { time: 0, cycle: 0, active: false, pulse: 0 };
+      this.runBestiary = {};
       this.wave = 1;
       this.waveTimer = 0;
       this.spawnTimer = 0.4;
@@ -257,6 +322,8 @@
       this.endless = false;
       this.shake = 0;
       this.flash = 0;
+      this.hitStop = 0;
+      this.processingBlast = false;
       this.nextEnemyId = 1;
       this.hudTimer = 0;
       this.updateHUD();
@@ -303,6 +370,19 @@
       });
       this.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
       $('start-button').addEventListener('click', () => this.start());
+      $('daily-button').addEventListener('click', () => this.toggleDaily());
+      $('share-daily-button').addEventListener('click', async () => {
+        $('share-daily-button').disabled = true;
+        try { this.toast(await FirebugLive.shareDaily(this.dailyInfo)); }
+        finally { $('share-daily-button').disabled = false; }
+      });
+      $('share-run-button').addEventListener('click', async () => {
+        const button = $('share-run-button');
+        button.disabled = true;
+        try { this.toast(await FirebugLive.shareRun(this)); }
+        catch (error) { this.toast(`分享失败：${error.message}`); }
+        finally { button.disabled = false; }
+      });
       document.querySelectorAll('[data-character]').forEach((button) => button.addEventListener('click', () => this.selectCharacter(button.dataset.character)));
       document.querySelectorAll('[data-map]').forEach((button) => button.addEventListener('click', () => this.selectMap(button.dataset.map)));
       $('pause-button').addEventListener('click', () => this.pause());
@@ -408,9 +488,13 @@
 
     start() {
       this.audio.unlock();
+      if (this.dailyActive) this.selectedMap = this.dailyInfo.map;
       this.resetRun();
+      this.player.barrier = this.player.barrierMax;
       this.setMode('playing');
+      this.updateMapSelect();
       this.showWaveBanner();
+      if (this.dailyActive) this.toast(`${this.dailyInfo.key} · ${this.dailyInfo.modifiers.map((entry) => entry.description).join(' ')}`);
       for (let i = 0; i < 3; i += 1) this.spawnEnemy('normal');
     }
 
@@ -442,6 +526,11 @@
     }
 
     update(dt) {
+      if (this.hitStop > 0) {
+        this.hitStop = Math.max(0, this.hitStop - dt);
+        this.updateEffects(dt * 0.2);
+        return;
+      }
       this.runTime += dt;
       this.waveTimer += dt;
       this.player.invulnerable = Math.max(0, this.player.invulnerable - dt);
@@ -461,6 +550,8 @@
       this.updateEffects(dt);
       this.updateWeather(dt);
       this.updateWard(dt);
+      this.updateGarden(dt);
+      this.updateNova(dt);
 
       this.camera.x += (this.player.x - this.camera.x) * Math.min(1, dt * 7);
       this.camera.y += (this.player.y - this.camera.y) * Math.min(1, dt * 7);
@@ -473,14 +564,15 @@
         } else {
           this.wave += 1;
           this.waveTimer = 0;
+          this.player.barrier = this.player.barrierMax;
           this.showWaveBanner();
           if (this.wave === 2) {
             for (let i = 0; i < 3; i += 1) this.spawnEnemy('spitter');
             this.spawnEnemy('strider');
           }
           if (this.wave === 3) this.spawnEnemy('healer');
-          if (this.wave === 4) this.spawnEnemy('membrane');
-          if (this.wave === 5) this.spawnEnemy('bomber');
+          if (this.wave === 4) { this.spawnEnemy('membrane'); this.spawnEnemy('sniper'); }
+          if (this.wave === 5) { this.spawnEnemy('bomber'); this.spawnEnemy('splitter'); }
           if (this.wave % 3 === 0) this.spawnEnemy('elite');
           if (this.wave === 6 || (this.wave > 6 && this.wave % 5 === 0)) this.spawnEnemy('boss');
         }
@@ -622,7 +714,7 @@
         this.damageTexts.push({ x: this.player.x, y: this.player.y - 25, value: `+${Math.round(actual)}`, life: 0.8, color: '#b9a4f2' });
       }
       for (let i = 0; i < 45; i += 1) {
-        const angle = Math.random() * TAU;
+        const angle = this.random() * TAU;
         const speed = random(35, 150);
         this.particles.push({ x: this.player.x, y: this.player.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: random(0.25, 0.7), maxLife: 0.7, color: water ? i % 2 ? '#9a78ba' : '#e0b8ed' : i % 2 ? '#ef856d' : '#f5c282', size: random(1, 3) });
       }
@@ -645,22 +737,24 @@
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0 && this.enemies.length < 130) {
         this.spawnEnemy(this.randomEnemyType());
-        this.spawnTimer = Math.max(0.28, 1.12 - this.wave * 0.11) * random(0.75, 1.25);
+        this.spawnTimer = Math.max(0.28, 1.12 - this.wave * 0.11) * this.randomRange(0.75, 1.25);
       }
     }
 
     randomEnemyType() {
-      const roll = Math.random();
-      if (this.wave >= 5 && roll < 0.08) return 'bomber';
-      if (this.wave >= 4 && roll < 0.16) return 'membrane';
-      if (this.wave >= 3 && roll < 0.22 && this.enemies.filter((enemy) => enemy.type === 'healer' && !enemy.dead).length < 2) return 'healer';
-      if (this.wave >= 2 && roll < 0.34) return 'strider';
-      return this.wave >= 2 && Math.random() < 0.24 ? 'spitter' : 'normal';
+      const roll = this.random();
+      if (this.wave >= 5 && roll < 0.06) return 'bomber';
+      if (this.wave >= 5 && roll < 0.12) return 'splitter';
+      if (this.wave >= 4 && roll < 0.18) return 'sniper';
+      if (this.wave >= 4 && roll < 0.25) return 'membrane';
+      if (this.wave >= 3 && roll < 0.31 && this.enemies.filter((enemy) => enemy.type === 'healer' && !enemy.dead).length < 2) return 'healer';
+      if (this.wave >= 2 && roll < 0.40) return 'strider';
+      return this.wave >= 2 && this.random() < 0.24 ? 'spitter' : 'normal';
     }
 
-    spawnEnemy(type) {
-      const angle = Math.random() * TAU;
-      const spawnDistance = random(245, 340);
+    spawnEnemy(type, position = null) {
+      const angle = this.random() * TAU;
+      const spawnDistance = this.randomRange(245, 340);
       const scale = this.wave >= 30 ? 1.45 : this.wave >= 20 ? 1.25 : this.wave >= 10 ? 1.1 : 1;
       const damageScale = this.wave >= 30 ? 1.35 : this.wave >= 20 ? 1.2 : this.wave >= 10 ? 1.08 : 1;
       const boss = type === 'boss';
@@ -670,30 +764,43 @@
       if (type === 'strider') hp *= 0.75;
       if (type === 'membrane') hp *= 1.5;
       if (type === 'bomber') hp *= 0.8;
+      if (type === 'sniper') hp *= 0.9;
+      if (type === 'splitter') hp *= 1.35;
+      if (type === 'mite') hp *= 0.32;
       const enemy = {
         id: this.nextEnemyId++, type,
-        x: clamp(this.player.x + Math.cos(angle) * spawnDistance, -ARENA, ARENA),
-        y: clamp(this.player.y + Math.sin(angle) * spawnDistance, -ARENA, ARENA),
-        radius: boss ? 16 : elite ? 12 : type === 'bomber' || type === 'membrane' ? 9 : 7,
+        variant: boss && this.selectedMap === 'garden' ? 'cultivator' : 'zero',
+        x: position ? position.x : clamp(this.player.x + Math.cos(angle) * spawnDistance, -ARENA, ARENA),
+        y: position ? position.y : clamp(this.player.y + Math.sin(angle) * spawnDistance, -ARENA, ARENA),
+        radius: boss ? 16 : elite ? 12 : type === 'splitter' ? 10 : type === 'bomber' || type === 'membrane' ? 9 : type === 'mite' ? 5 : 7,
         hp, maxHp: hp,
-        speed: (boss ? 24 : elite ? 27 : spitter ? 31 : random(34, 43) + this.wave * 1.2) * (!elite && this.wave === 5 ? 1.15 : 1) * (type === 'strider' ? 1.4 : type === 'membrane' ? 0.7 : type === 'bomber' ? 0.85 : type === 'healer' ? 0.75 : 1),
+        speed: (boss ? 24 : elite ? 27 : spitter ? 31 : this.randomRange(34, 43) + this.wave * 1.2) * (!elite && this.wave === 5 ? 1.15 : 1) * (type === 'strider' ? 1.4 : type === 'membrane' ? 0.7 : type === 'bomber' ? 0.85 : type === 'healer' ? 0.75 : type === 'sniper' ? 0.8 : type === 'splitter' ? 0.65 : type === 'mite' ? 1.55 : 1),
         damage: (boss ? 22 : elite ? 18 : 7 + this.wave) * damageScale,
         attackTimer: spitter ? 1.2 : random(0, 0.5),
         shotCount: 0,
         phase: 1, attackCount: 0,
-        chargeCooldown: elite ? 2.2 : 0,
+        chargeCooldown: elite ? 2.2 : type === 'sniper' ? 1.8 : 0,
         telegraph: 0, chargeTime: 0, chargeDX: 0, chargeDY: 0,
         targetX: 0, targetY: 0,
-        age: 0, shielded: false, strafeTimer: 0, strafeSign: Math.random() < 0.5 ? -1 : 1,
+        age: 0, shielded: false, strafeTimer: 0, strafeSign: this.random() < 0.5 ? -1 : 1,
         healTimer: 4, healWindup: 0, healPulse: 0, healTargets: [],
-        weak: Math.floor(Math.random() * ELEMENTS.length),
-        animationTime: Math.random() * 10,
+        weak: Math.floor(this.random() * ELEMENTS.length),
+        animationTime: this.random() * 10,
         facing: 0, hitFlash: 0, burn: 0, burnTick: 0,
         dead: false
       };
       this.enemies.push(enemy);
-      if (boss) this.toast('最终反应：零号畸变体进入训练场');
+      this.recordSpecimen(enemy, false);
+      if (boss) this.toast(enemy.variant === 'cultivator' ? '最终反应：主培育体 · 茧心苏醒' : '最终反应：零号畸变体进入训练场');
       else if (elite) this.toast('警告：精英反应进入训练场');
+    }
+
+    recordSpecimen(enemy, killed) {
+      const id = enemy.type === 'boss' ? `boss-${enemy.variant}` : enemy.type;
+      if (!FIREBUG_BESTIARY.some((entry) => entry.id === id)) return;
+      if (!this.runBestiary[id]) this.runBestiary[id] = { seen: 0, kills: 0 };
+      this.runBestiary[id].seen += 1;
+      if (killed) this.runBestiary[id].kills += 1;
     }
 
     updateBossPhase(enemy) {
@@ -704,8 +811,13 @@
       enemy.chargeCooldown = Math.min(enemy.chargeCooldown, 0.65);
       this.rings.push({ x: enemy.x, y: enemy.y, radius: 15, maxRadius: 125, life: 0.8, color: phase === 3 ? '#ff557f' : '#b9a4f2' });
       this.shake = 7;
-      this.toast(phase === 2 ? '零号畸变体 · 第二阶段：扇形压制与样本增殖' : '零号畸变体 · 最终阶段：旋转弹幕');
-      if (phase === 2) for (let i = 0; i < 3; i += 1) this.pendingSpawns.push('normal');
+      this.toast(enemy.variant === 'cultivator'
+        ? phase === 2 ? '茧心 · 第二阶段：护理链与孢子弹幕' : '茧心 · 最终阶段：多层旋转孢子'
+        : phase === 2 ? '零号畸变体 · 第二阶段：扇形压制与样本增殖' : '零号畸变体 · 最终阶段：旋转弹幕');
+      if (phase === 2) {
+        if (enemy.variant === 'cultivator') this.pendingSpawns.push('healer', 'strider', 'strider');
+        else for (let i = 0; i < 3; i += 1) this.pendingSpawns.push('normal');
+      }
     }
 
     updateEnemies(dt) {
@@ -713,7 +825,10 @@
         if (enemy.dead) continue;
         const heavy = enemy.type === 'elite' || enemy.type === 'boss';
         const inWardZone = this.selectedMap === 'ward' && distance(enemy, this.wardZone) < 100;
-        const enemySpeed = enemy.speed * (enemy.slowed > 0 ? 0.55 : 1) * (inWardZone ? 0.85 : 1);
+        const gardenZone = this.activeGardenZone();
+        const inGardenZone = !heavy && gardenZone && distance(enemy, gardenZone) < 65;
+        const enemySpeed = enemy.speed * (enemy.slowed > 0 ? 0.55 : 1) * (inWardZone ? 0.85 : 1) * (inGardenZone ? 1.25 : 1);
+        if (inGardenZone) enemy.hp = Math.min(enemy.maxHp, enemy.hp + enemy.maxHp * 0.015 * dt);
         enemy.animationTime += dt * (heavy ? 4 : 7);
         enemy.attackTimer -= dt;
         enemy.chargeCooldown -= dt;
@@ -737,6 +852,31 @@
         enemy.healPulse = Math.max(0, enemy.healPulse - dt);
         if (enemy.type === 'membrane') enemy.shielded = enemy.age % 3.8 >= 2.4;
 
+        if (enemy.type === 'sniper') {
+          if (enemy.telegraph > 0) {
+            enemy.telegraph -= dt;
+            if (enemy.telegraph <= 0) {
+              this.fireHostile(enemy, Math.atan2(enemy.targetY - enemy.y, enemy.targetX - enemy.x), 260, enemy.damage * 1.4);
+              this.shake = Math.max(this.shake, 2);
+            }
+            continue;
+          }
+          if (enemy.chargeCooldown <= 0 && length < 380) {
+            enemy.telegraph = 1.1;
+            enemy.chargeCooldown = 4;
+            enemy.targetX = this.player.x;
+            enemy.targetY = this.player.y;
+            continue;
+          }
+          if (length < 210) {
+            enemy.x -= dx / length * enemySpeed * dt;
+            enemy.y -= dy / length * enemySpeed * dt;
+          } else if (length > 290) {
+            enemy.x += dx / length * enemySpeed * dt;
+            enemy.y += dy / length * enemySpeed * dt;
+          }
+          continue;
+        }
         if (enemy.type === 'bomber' && enemy.telegraph > 0) {
           enemy.telegraph -= dt;
           if (enemy.telegraph <= 0) {
@@ -802,7 +942,21 @@
           if (enemy.telegraph <= 0) {
             if (enemy.type === 'boss') {
               enemy.attackCount += 1;
-              if (enemy.phase === 2 && enemy.attackCount % 2 === 1) {
+              if (enemy.variant === 'cultivator') {
+                const base = Math.atan2(this.player.y - enemy.y, this.player.x - enemy.x);
+                if (enemy.phase < 3 && enemy.attackCount % 2 === 1) {
+                  for (let i = 0; i < 5; i += 1) this.fireHostile(enemy, base + (i - 2) * 0.2, 155, 14);
+                } else {
+                  const arms = enemy.phase === 3 ? 4 : 3;
+                  const layers = enemy.phase === 3 ? 3 : 2;
+                  for (let arm = 0; arm < arms; arm += 1) {
+                    for (let layer = 0; layer < layers; layer += 1) {
+                      const angle = arm / arms * TAU + enemy.attackCount * 0.16 + (layer - 1) * 0.11;
+                      this.fireHostile(enemy, angle, 135 + layer * 18, 14);
+                    }
+                  }
+                }
+              } else if (enemy.phase === 2 && enemy.attackCount % 2 === 1) {
                 const base = Math.atan2(this.player.y - enemy.y, this.player.x - enemy.x);
                 for (let i = 0; i < 5; i += 1) this.fireHostile(enemy, base + (i - 2) * 0.17, 170, 14);
               } else {
@@ -862,7 +1016,11 @@
       }
 
       if (this.pendingSpawns.length) {
-        for (const type of this.pendingSpawns) this.spawnEnemy(type);
+        for (const spawn of this.pendingSpawns) {
+          if (this.enemies.filter((enemy) => !enemy.dead).length >= 130) continue;
+          if (typeof spawn === 'string') this.spawnEnemy(spawn);
+          else this.spawnEnemy(spawn.type, spawn);
+        }
         this.pendingSpawns = [];
       }
       for (let i = 0; i < this.enemies.length; i += 1) {
@@ -889,7 +1047,7 @@
 
     fireHostile(enemy, angle, speed, damage) {
       let element = null;
-      let color = '#ff6b9f';
+      let color = enemy.variant === 'cultivator' ? '#89c979' : enemy.type === 'sniper' ? '#ffb07c' : '#ff6b9f';
       if (this.wave >= 4 && enemy.type === 'spitter') {
         enemy.shotCount += 1;
         element = enemy.shotCount % 2 === 0 ? 4 : 5;
@@ -939,7 +1097,7 @@
       const overdrive = this.player.overdrive > 0 ? 7 : 1;
       const bloodlust = this.player.character === 'waterbug' ? 1 + this.player.lowDamageCap * (1 - Math.max(0, this.player.hp) / this.player.maxHp) : 1;
       this.enemyElement = enemy.weak;
-      const custom = CharacterRules.outgoing(this, element) * (enemy.analyzed > 0 ? 1.35 : 1) * (enemy.type === 'membrane' && enemy.shielded ? 0.5 : 1);
+      const custom = CharacterRules.outgoing(this, element) * (enemy.analyzed > 0 ? 1.35 : 1) * (enemy.type === 'membrane' && enemy.shielded ? 0.5 : 1) * (['elite', 'boss'].includes(enemy.type) ? this.player.eliteDamage : 1);
       const damage = Math.max(1, Math.round(amount * weakness * overdrive * bloodlust * custom));
       enemy.hp -= damage;
       enemy.hitFlash = 1;
@@ -960,11 +1118,16 @@
       if (enemy.dead) return;
       enemy.dead = true;
       this.player.kills += 1;
+      this.recordSpecimen(enemy, true);
       const boss = enemy.type === 'boss';
       const elite = enemy.type === 'elite' || boss;
       if (elite) this.player.eliteKills += 1;
       if (source === 'storm') this.player.stormKills += 1;
-      this.player.gold += Math.round((boss ? 200 : elite ? 45 : this.wave === 5 ? 6 : 4) * CharacterRules.goldMultiplier(this));
+      if (this.processingBlast) this.player.blastKills += 1;
+      if (enemy.type === 'splitter') {
+        this.pendingSpawns.push({ type: 'mite', x: enemy.x - 8, y: enemy.y }, { type: 'mite', x: enemy.x + 8, y: enemy.y });
+      }
+      this.player.gold += Math.round((boss ? 200 : elite ? 45 : this.wave === 5 ? 6 : 4) * CharacterRules.goldMultiplier(this) * this.player.goldBonus * this.player.dailyGoldRate);
       CharacterRules.onKill(this, enemy);
       this.gems.push({ x: enemy.x, y: enemy.y, value: boss ? 25 : elite ? 10 : 2, radius: 3, time: 0 });
       for (let i = 0; i < (elite ? 28 : 9); i += 1) {
@@ -972,7 +1135,19 @@
       }
       if (elite) {
         this.shake = 7;
-        this.toast(boss ? '零号畸变体已清除 · 等待训练结算' : '精英样本已清除 · 金币 +45');
+        this.hitStop = boss ? 0.09 : 0.055;
+        this.rings.push({ x: enemy.x, y: enemy.y, radius: 12, maxRadius: boss ? 150 : 70, life: 0.75, color: boss ? '#c9ff52' : '#f0d88a' });
+        this.toast(boss ? `${enemy.variant === 'cultivator' ? '主培育体 · 茧心' : '零号畸变体'}已清除 · 等待训练结算` : '精英样本已清除 · 金币 +45');
+      }
+      if (this.player.killBlast > 0 && !elite && !this.processingBlast && source === 'combat') {
+        this.processingBlast = true;
+        this.rings.push({ x: enemy.x, y: enemy.y, radius: 5, maxRadius: 45, life: 0.35, color: '#ef856d' });
+        for (const target of this.enemies) {
+          if (!target.dead && target !== enemy && distance(enemy, target) <= 45 + target.radius) {
+            this.damageEnemy(target, this.player.attack * 0.35 * this.player.killBlast, 0, false);
+          }
+        }
+        this.processingBlast = false;
       }
     }
 
@@ -981,7 +1156,20 @@
       if (this.player.character === 'waterbug' && element === 5) amount *= 1.05;
       if (this.player.character === 'waterbug' && element === 4) amount *= 1.1;
       amount = CharacterRules.incoming(this, amount, element, attacker) * CharacterRules.defenseMultiplier(this);
+      if (this.player.barrier > 0 && amount > 0) {
+        const absorbed = Math.min(this.player.barrier, amount);
+        this.player.barrier -= absorbed;
+        amount -= absorbed;
+        this.damageTexts.push({ x: this.player.x, y: this.player.y - 25, value: `盾 -${Math.round(absorbed)}`, life: 0.7, color: '#82dce8' });
+        this.rings.push({ x: this.player.x, y: this.player.y, radius: 10, maxRadius: 30, life: 0.25, color: '#82dce8' });
+        if (amount <= 0) {
+          if (!ignoreInvulnerable) this.player.invulnerable = 0.2;
+          this.audio.tone(520, 0.08, 0.018, 'triangle', -120);
+          return;
+        }
+      }
       this.player.hp -= amount;
+      if (!ignoreInvulnerable) this.player.damageHits += 1;
       if (!ignoreInvulnerable) this.player.invulnerable = 0.35;
       this.shake = 4;
       this.flash = 0.45;
@@ -990,7 +1178,7 @@
       if (!ignoreInvulnerable) CharacterRules.onHurt(this, attacker, amount);
       if (this.player.hp <= 0) {
         if (this.player.character === 'waterbug') {
-          if (Math.random() < this.player.reviveChance) this.triggerPassive();
+          if (this.random() < this.player.reviveChance) this.triggerPassive();
           else this.die();
         } else if (this.player.character === 'firebug' && !this.player.passiveUsed) this.triggerPassive();
         else this.die();
@@ -1056,12 +1244,13 @@
       this.waveTimer = 0;
       this.spawnTimer = 0.5;
       this.player.invulnerable = 2;
+      this.player.barrier = this.player.barrierMax;
       this.setMode('playing');
       this.showWaveBanner();
     }
 
     showResult(victory, quit = false) {
-      $('result-kicker').textContent = victory ? 'TRAINING COMPLETE' : 'TRAINING TERMINATED';
+      $('result-kicker').textContent = this.dailyActive ? `DAILY ${this.dailyInfo.key}` : victory ? 'TRAINING COMPLETE' : 'TRAINING TERMINATED';
       $('result-title').textContent = victory ? '本次训练完成' : quit ? '训练主动中止' : '数据采集中止';
       const level = this.player.level;
       const character = this.character();
@@ -1075,7 +1264,8 @@
       $('result-level').textContent = level;
       $('result-kills').textContent = this.player.kills;
       $('result-gold').textContent = this.player.gold;
-      $('run-build-summary').textContent = `升级 ${this.player.upgradeChoices} 次 · 专属卡 ${this.player.roleCardCount}/3 · ${this.player.resonance ? '共鸣已激活' : '共鸣未激活'}`;
+      $('run-build-summary').textContent = `升级 ${this.player.upgradeChoices} 次 · 专属卡 ${this.player.roleCardCount}/3 · ${this.player.resonance ? '共鸣已激活' : '共鸣未激活'}${this.dailyActive ? ` · 当日最佳 ${this.globalStats().daily.bestByDay?.[this.dailyInfo.key]?.wave || this.wave} 波` : ''}`;
+      $('share-run-button').querySelector('small').textContent = this.dailyActive ? 'SHARE DAILY' : 'SHARE';
       $('continue-button').classList.toggle('hidden', !victory);
       const cost = this.reviveCost();
       $('revive-cost').textContent = cost;
@@ -1129,6 +1319,33 @@
       if (this.player.resonance && !global.resonanceCharacters.includes(id)) global.resonanceCharacters.push(id);
       global.eliteKills += this.player.eliteKills;
       global.stormKills += this.player.stormKills;
+      global.blastKills += this.player.blastKills;
+      if (this.player.baseClear && this.player.damageHits === 0) global.noHitClears += 1;
+      for (const [specimenId, record] of Object.entries(this.runBestiary)) {
+        if (!global.bestiary[specimenId]) global.bestiary[specimenId] = { seen: 0, kills: 0 };
+        global.bestiary[specimenId].seen += record.seen;
+        global.bestiary[specimenId].kills += record.kills;
+      }
+      if (this.dailyActive) {
+        const daily = global.daily;
+        daily.runs = (daily.runs || 0) + 1;
+        daily.bestWave = Math.max(daily.bestWave || 0, this.wave);
+        daily.clearedDays ||= [];
+        daily.bestByDay ||= {};
+        const previous = daily.bestByDay[this.dailyInfo.key] || { wave: 0, kills: 0, level: 0 };
+        daily.bestByDay[this.dailyInfo.key] = {
+          wave: Math.max(previous.wave, this.wave), kills: Math.max(previous.kills, this.player.kills), level: Math.max(previous.level, this.player.level)
+        };
+        if (this.player.baseClear && !daily.clearedDays.includes(this.dailyInfo.key)) {
+          daily.clearedDays.push(this.dailyInfo.key);
+          daily.clears = daily.clearedDays.length;
+          if (!daily.lastClearKey || this.dailyInfo.key > daily.lastClearKey) {
+            daily.currentStreak = FirebugLive.dayDistance(daily.lastClearKey, this.dailyInfo.key) === 1 ? (daily.currentStreak || 0) + 1 : 1;
+            daily.maxStreak = Math.max(daily.maxStreak || 0, daily.currentStreak);
+            daily.lastClearKey = this.dailyInfo.key;
+          }
+        }
+      }
       global.bestWave = Math.max(global.bestWave, this.wave);
       const unlockedTraining = [];
       for (const achievement of FIREBUG_TRAINING_ACHIEVEMENTS) {
@@ -1153,7 +1370,13 @@
         'all-resonance': global.resonanceCharacters.length,
         'clean-ward': global.cleanWardClears,
         'elite-hunter': global.eliteKills,
-        'storm-hunter': global.stormKills
+        'storm-hunter': global.stormKills,
+        'daily-first': global.daily.clears || 0,
+        'daily-streak': global.daily.maxStreak || 0,
+        'four-maps': global.mapsCompleted.length,
+        'specimen-complete': this.discoveredCount(),
+        'no-hit': global.noHitClears,
+        'chain-reaction': global.blastKills
       };
       return values[id] || 0;
     }
@@ -1187,6 +1410,7 @@
       if (!this.runRecorded) this.recordRun();
       this.setMode('start');
       this.updateArchive();
+      this.updateDailyPanel();
     }
 
     updateGems(dt) {
@@ -1266,6 +1490,12 @@
         { name: '数据磁场', glyph: 'MAG', tag: '拾取强化', description: '经验拾取范围增加 28。', apply: (p) => { p.pickupRange += 28; } },
         { name: '交叉火力', glyph: '+1', tag: '稀有强化', description: '每次自动普攻额外发射一枚弹道。', available: (p) => p.multishot < 5, apply: (p) => { p.multishot += 1; } },
         { name: '血样回收', glyph: 'VAM', tag: '稀有强化', description: '获得 2% 伤害吸血。', available: (p) => (p.upgrades.commonLifesteal || 0) < 4, apply: (p) => { p.lifesteal += 0.02; p.upgrades.commonLifesteal = (p.upgrades.commonLifesteal || 0) + 1; } },
+        { name: '处决协议', glyph: 'EXE', tag: '猎杀强化', description: '对精英与 Boss 的伤害提高 20%，最多 3 层。', available: (p) => (p.upgrades.eliteHunter || 0) < 3, apply: (p) => { p.eliteDamage += 0.2; p.upgrades.eliteHunter = (p.upgrades.eliteHunter || 0) + 1; } },
+        { name: '余烬扩散', glyph: 'AOE', tag: '连锁强化', description: '普通怪被战斗击杀时，对周围造成 35% 攻击的火焰伤害，最多 3 层。', available: (p) => p.killBlast < 3, apply: (p) => { p.killBlast += 1; } },
+        { name: '磁场脉冲', glyph: 'NOVA', tag: '自动强化', description: '每 6 秒释放 85 范围脉冲，造成 80% 攻击伤害，最多 3 层。', available: (p) => p.novaLevel < 3, apply: (p) => { p.novaLevel += 1; p.novaTimer = Math.min(p.novaTimer, 1); } },
+        { name: '相位屏障', glyph: 'SHD', tag: '防护强化', description: '每波开始获得 15 点屏障，选卡时立即充能，最多 3 层。', available: (p) => (p.upgrades.barrier || 0) < 3, apply: (p) => { p.barrierMax += 15; p.barrier = p.barrierMax; p.upgrades.barrier = (p.upgrades.barrier || 0) + 1; } },
+        { name: '赏金猎人', glyph: 'G+', tag: '经济强化', description: '击杀金币提高 25%，最多 3 层。', available: (p) => (p.upgrades.goldHunter || 0) < 3, apply: (p) => { p.goldBonus += 0.25; p.upgrades.goldHunter = (p.upgrades.goldHunter || 0) + 1; } },
+        { name: '经验合约', glyph: 'XP', tag: '成长强化', description: '经验获取提高 15%，最多 3 层。', available: (p) => (p.upgrades.xpContract || 0) < 3, apply: (p) => { p.xpRate *= 1.15; p.upgrades.xpContract = (p.upgrades.xpContract || 0) + 1; } },
         { role: 'firebug', unique: 'prism', name: '棱镜弹仓', glyph: '24', tag: '火虫专属', description: '双枪由 18 发增至 24 发，扩大六属覆盖。', apply: (p) => { p.dualCount = 24; p.upgrades.prism = true; } },
         { role: 'firebug', unique: 'fuel', name: '助燃剂', glyph: '6S', tag: '火虫专属', description: '焰爆燃烧由 4 秒延长至 6 秒。', apply: (p) => { p.burnDuration = 6; p.upgrades.fuel = true; } },
         { role: 'firebug', unique: 'thunder', name: '雷痕', glyph: '×8', tag: '火虫专属', description: '刺入伤害提高，贯穿目标由 5 个增至 8 个。', apply: (p) => { p.pierceDamage = 2.2; p.pierceCount = 8; p.upgrades.thunder = true; } },
@@ -1300,14 +1530,14 @@
       const eligible = upgrades.filter((upgrade) => (!upgrade.role || upgrade.role === this.player.character) && (!upgrade.unique || !this.player.upgrades[upgrade.unique]) && (!upgrade.available || upgrade.available(this.player)));
       const characterCards = eligible.filter((upgrade) => upgrade.role);
       const generalCards = eligible.filter((upgrade) => !upgrade.role);
-      const attackNames = ['枪口校准', '快速装填', '高能电池', '交叉火力'];
-      const supportNames = ['生命维持', '轻装上阵', '数据磁场', '血样回收'];
+      const attackNames = ['枪口校准', '快速装填', '高能电池', '交叉火力', '处决协议', '余烬扩散', '磁场脉冲'];
+      const supportNames = ['生命维持', '轻装上阵', '数据磁场', '血样回收', '相位屏障', '赏金猎人', '经验合约'];
       const attackCards = generalCards.filter((upgrade) => attackNames.includes(upgrade.name));
       const supportCards = generalCards.filter((upgrade) => supportNames.includes(upgrade.name));
       const picks = [];
-      if (characterCards.length) picks.push(characterCards[Math.floor(Math.random() * characterCards.length)]);
+      if (characterCards.length) picks.push(characterCards[Math.floor(this.random() * characterCards.length)]);
       for (const pool of [attackCards, supportCards]) {
-        if (pool.length) picks.push(pool[Math.floor(Math.random() * pool.length)]);
+        if (pool.length) picks.push(pool[Math.floor(this.random() * pool.length)]);
       }
       const fallback = this.shuffle(generalCards.filter((upgrade) => !picks.includes(upgrade)));
       picks.push(...fallback.slice(0, 3 - picks.length));
@@ -1317,10 +1547,48 @@
     shuffle(items) {
       const result = [...items];
       for (let i = result.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(this.random() * (i + 1));
         [result[i], result[j]] = [result[j], result[i]];
       }
       return result;
+    }
+
+    activeGardenZone() {
+      if (this.selectedMap !== 'garden' || !this.garden.active) return null;
+      return { x: this.garden.cycle % 2 === 0 ? -150 : 150, y: 0, radius: 65 };
+    }
+
+    updateGarden(dt) {
+      if (this.selectedMap !== 'garden') return;
+      const garden = this.garden;
+      garden.time += dt;
+      if (garden.time >= 12) {
+        garden.time -= 12;
+        garden.cycle += 1;
+      }
+      garden.active = garden.time < 5;
+      const zone = this.activeGardenZone();
+      if (zone && distance(this.player, zone) <= zone.radius && this.player.hp > 0 && this.player.hp < this.player.maxHp) {
+        const before = this.player.hp;
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 4 * dt);
+        this.player.healing += this.player.hp - before;
+      }
+      if (zone && Math.random() < dt * 8) {
+        this.particles.push({ x: zone.x + random(-45, 45), y: zone.y + random(-25, 25), vx: random(-5, 5), vy: random(-22, -8), life: 0.7, maxLife: 0.7, color: '#89c979', size: 1.5 });
+      }
+    }
+
+    updateNova(dt) {
+      if (this.player.novaLevel <= 0) return;
+      this.player.novaTimer -= dt;
+      if (this.player.novaTimer > 0) return;
+      this.player.novaTimer = 6;
+      this.rings.push({ x: this.player.x, y: this.player.y, radius: 10, maxRadius: 85, life: 0.6, color: '#b9a4f2' });
+      for (const enemy of this.enemies) {
+        if (!enemy.dead && distance(this.player, enemy) <= 85 + enemy.radius) this.damageEnemy(enemy, this.player.attack * 0.8 * this.player.novaLevel, 1);
+      }
+      this.audio.tone(170, 0.2, 0.025, 'sawtooth', 260);
+      this.shake = Math.max(this.shake, 2);
     }
 
     updateWard(dt) {
@@ -1346,8 +1614,8 @@
 
     chooseWardNext() {
       const zone = this.wardZone;
-      const angle = Math.floor(Math.random() * 4) * Math.PI / 2;
-      const length = 140 + Math.random() * 40;
+      const angle = Math.floor(this.random() * 4) * Math.PI / 2;
+      const length = 140 + this.random() * 40;
       zone.nextX = clamp(zone.x + Math.cos(angle) * length, -320, 320);
       zone.nextY = clamp(zone.y + Math.sin(angle) * length, -320, 320);
     }
@@ -1417,12 +1685,17 @@
       $('kill-value').textContent = this.player.kills;
       $('gold-value').textContent = this.player.gold;
       $('ward-hud').classList.toggle('hidden', this.selectedMap !== 'ward');
+      $('garden-hud').classList.toggle('hidden', this.selectedMap !== 'garden');
+      if (this.selectedMap === 'garden') {
+        $('garden-status').textContent = this.garden.active ? '活跃 · 回复 4/s' : this.garden.time >= 10 ? '即将轮换' : `休眠 · ${Math.ceil(12 - this.garden.time)}s`;
+      }
       if (this.selectedMap === 'ward') {
         $('pollution-value').textContent = `${Math.round(this.wardZone.pollution)}%`;
         $('pollution-fill').style.width = `${this.wardZone.pollution}%`;
       }
       $('level-value').textContent = this.player.level;
-      $('health-value').textContent = `${Math.ceil(Math.max(0, this.player.hp))} / ${this.player.maxHp}`;
+      $('health-value').textContent = `${Math.ceil(Math.max(0, this.player.hp))} / ${this.player.maxHp}${this.player.barrier > 0 ? ` +${Math.ceil(this.player.barrier)}盾` : ''}`;
+      $('health-value').classList.toggle('barrier-readout', this.player.barrier > 0);
       $('health-fill').style.width = `${clamp(this.player.hp / this.player.maxHp * 100, 0, 100)}%`;
       $('xp-value').textContent = `${this.player.xp} / ${this.player.nextXp}`;
       $('xp-fill').style.width = `${clamp(this.player.xp / this.player.nextXp * 100, 0, 100)}%`;
@@ -1443,7 +1716,7 @@
       const elite = this.enemies.find((enemy) => enemy.type === 'boss' && !enemy.dead) || this.enemies.find((enemy) => enemy.type === 'elite' && !enemy.dead);
       $('elite-hud').classList.toggle('hidden', !elite);
       if (elite) {
-        $('elite-name').textContent = elite.type === 'boss' ? `零号畸变体 / PHASE ${elite.phase}` : '畸变监视者';
+        $('elite-name').textContent = elite.type === 'boss' ? `${elite.variant === 'cultivator' ? '主培育体 · 茧心' : '零号畸变体'} / PHASE ${elite.phase}` : '畸变监视者';
         $('elite-health').style.width = `${Math.max(0, elite.hp / elite.maxHp * 100)}%`;
       }
     }
@@ -1461,9 +1734,9 @@
       const notices = {
         2: '远程压制：额外远程样本进入',
         3: '检测到高强度精英反应',
-        4: '光暗污染：弹丸属性已交替',
-        5: '赏金狂热：移速提升 · 金币增加',
-        6: '最终反应：击败零号畸变体'
+        4: '光暗污染 · 准星标本开始远程锁定',
+        5: '赏金狂热 · 裂殖培养体进入',
+        6: this.selectedMap === 'garden' ? '最终反应：击败主培育体 · 茧心' : '最终反应：击败零号畸变体'
       };
       $('wave-banner-note').textContent = notices[this.wave] || (this.wave > 6 ? '无尽训练 · 数据持续采集中' : '训练数据记录中');
       const banner = $('wave-banner');
@@ -1510,8 +1783,23 @@
       $('archive-character-stats').textContent = `训练 ${stats.runs} 局 · 击杀 ${stats.kills} · 最佳波次 ${stats.bestWave} · 复活 ${stats.revives}`;
       document.querySelectorAll('[data-archive-character]').forEach((button) => button.classList.toggle('active', button.dataset.archiveCharacter === id));
       document.querySelectorAll('[data-archive-section]').forEach((button) => button.classList.toggle('active', button.dataset.archiveSection === this.archiveSection));
+      if (this.archiveSection === 'specimens') {
+        const bestiary = this.globalStats().bestiary;
+        const kills = Object.values(bestiary).reduce((sum, record) => sum + (record.kills || 0), 0);
+        $('archive-number').textContent = 'Σ';
+        $('archive-character-name').textContent = '全球标本图鉴 / SPECIMEN';
+        $('archive-character-stats').textContent = `永久保存 · 已遭遇 ${this.discoveredCount()} 种 · 累计清除 ${kills}`;
+        $('archive-progress').textContent = `${this.discoveredCount()} / ${FIREBUG_BESTIARY.length}`;
+      }
 
-      if (this.archiveSection === 'training') {
+      if (this.archiveSection === 'specimens') {
+        const bestiary = this.globalStats().bestiary;
+        $('archive-list').innerHTML = FIREBUG_BESTIARY.map((entry, index) => {
+          const record = bestiary[entry.id] || { seen: 0, kills: 0 };
+          const discovered = record.seen > 0;
+          return `<article class="archive-entry specimen-entry ${discovered ? '' : 'locked'}"><span class="specimen-index">${String(index + 1).padStart(2, '0')}</span><div><small>${entry.family} / SPECIMEN</small><h3>${discovered ? entry.name : '未识别样本'}</h3><p>${discovered ? entry.description : '在训练中遭遇该样本后收录详细资料。'}</p></div><span class="specimen-kills">${discovered ? `遭遇 ${record.seen} · 清除 ${record.kills}` : '未收录'}</span></article>`;
+        }).join('');
+      } else if (this.archiveSection === 'training') {
         $('archive-list').innerHTML = FIREBUG_TRAINING_ACHIEVEMENTS.map((entry) => {
           const progress = this.trainingAchievementProgress(entry.id);
           const unlockedTraining = this.globalStats().achievements.includes(entry.id);
@@ -1565,6 +1853,7 @@
       this.drawGems();
       this.drawRings();
       this.drawAreas();
+      this.drawGardenZones();
       this.drawWardZone();
       this.drawStrikes();
 
@@ -1716,6 +2005,12 @@
         context.ellipse(point.x, point.y + 3, 15 + Math.sin(this.demoTime * 6) * 2, 5, 0, 0, TAU);
         context.stroke();
       }
+      if (this.player.barrier > 0) {
+        context.strokeStyle = `rgba(130, 220, 232, ${0.45 + Math.sin(this.demoTime * 5) * 0.15})`;
+        context.beginPath();
+        context.ellipse(point.x, point.y - 18, 18, 27, 0, 0, TAU);
+        context.stroke();
+      }
     }
 
     drawEnemy(enemy) {
@@ -1742,9 +2037,13 @@
         context.restore();
       }
       context.save();
-      if (enemy.hitFlash > 0 || enemy.type === 'spitter' || (boss && enemy.phase === 3)) {
+      if (enemy.hitFlash > 0 || ['spitter', 'sniper', 'splitter', 'mite'].includes(enemy.type) || (boss && (enemy.phase === 3 || enemy.variant === 'cultivator'))) {
         const brightness = `brightness(${1 + enemy.hitFlash * 2.5})`;
-        context.filter = enemy.type === 'spitter' ? `${brightness} hue-rotate(65deg) saturate(1.7)` : boss && enemy.phase === 3 ? `${brightness} hue-rotate(25deg) saturate(1.5)` : brightness;
+        context.filter = brightness;
+        if (enemy.type === 'spitter') context.filter += ' hue-rotate(65deg) saturate(1.7)';
+        if (enemy.type === 'sniper') context.filter += ' hue-rotate(145deg) saturate(1.8)';
+        if (enemy.type === 'splitter' || enemy.type === 'mite' || (boss && enemy.variant === 'cultivator')) context.filter += ' hue-rotate(85deg) saturate(1.6)';
+        if (boss && enemy.phase === 3) context.filter += ' hue-rotate(25deg) saturate(1.5)';
       }
       if (heavy) {
         const sprite = this.eliteSprite.frame(enemy.facing, Math.floor(enemy.animationTime) % 2);
@@ -1752,7 +2051,7 @@
         context.drawImage(sprite, Math.round(point.x - 24 * scale), Math.round(point.y - 52 * scale), 48 * scale, 68 * scale);
       } else {
         const sprite = this.crawlerFrames[Math.floor(enemy.animationTime) % 2];
-        const scale = enemy.type === 'bomber' ? 1.25 : enemy.type === 'membrane' ? 1.2 : enemy.type === 'strider' ? 0.8 : enemy.type === 'healer' ? 1.05 : 1;
+        const scale = enemy.type === 'splitter' ? 1.35 : enemy.type === 'bomber' ? 1.25 : enemy.type === 'membrane' ? 1.2 : enemy.type === 'strider' ? 0.8 : enemy.type === 'healer' ? 1.05 : enemy.type === 'sniper' ? 0.95 : enemy.type === 'mite' ? 0.55 : 1;
         context.translate(Math.round(point.x), Math.round(point.y - 18));
         if (enemy.type === 'strider') context.rotate(enemy.strafeSign * 0.18);
         if (enemy.x > this.player.x) context.scale(-1, 1);
@@ -1762,6 +2061,19 @@
       if (!CharacterRules.weakHidden(this)) {
         context.fillStyle = ELEMENTS[enemy.weak].color;
         context.fillRect(Math.round(point.x) - 1, Math.round(point.y) - (boss ? 68 : heavy ? 48 : 28), 3, 3);
+      }
+      if (enemy.type === 'sniper') {
+        context.strokeStyle = '#ffb07c';
+        context.beginPath();
+        context.arc(point.x, point.y - 29, 5, 0, TAU);
+        context.moveTo(point.x - 8, point.y - 29); context.lineTo(point.x - 3, point.y - 29);
+        context.moveTo(point.x + 3, point.y - 29); context.lineTo(point.x + 8, point.y - 29);
+        context.stroke();
+      }
+      if (enemy.type === 'splitter') {
+        context.fillStyle = '#a9e691';
+        context.fillRect(point.x - 6, point.y - 31, 5, 5);
+        context.fillRect(point.x + 2, point.y - 31, 5, 5);
       }
       if (enemy.type === 'healer') {
         context.strokeStyle = '#89c979';
@@ -1808,6 +2120,39 @@
         context.ellipse(point.x, point.y, area.radius, area.radius * 0.6, 0, 0, TAU);
         context.fill();
         context.stroke();
+      }
+    }
+
+    drawGardenZones() {
+      if (this.selectedMap !== 'garden') return;
+      const context = this.context;
+      const activeZone = this.activeGardenZone();
+      for (const x of [-150, 150]) {
+        const point = this.worldToScreen(x, 0);
+        const active = activeZone && activeZone.x === x;
+        const warning = this.garden.time >= 10 && ((this.garden.cycle + 1) % 2 === 0 ? x === -150 : x === 150);
+        context.save();
+        context.fillStyle = active ? 'rgba(137, 201, 121, .12)' : 'rgba(70, 96, 77, .045)';
+        context.strokeStyle = active ? 'rgba(169, 230, 145, .75)' : warning ? 'rgba(240, 216, 138, .65)' : 'rgba(96, 128, 103, .25)';
+        if (warning) context.setLineDash([4, 4]);
+        context.beginPath();
+        context.ellipse(point.x, point.y, 65, 39, 0, 0, TAU);
+        context.fill();
+        context.stroke();
+        context.setLineDash([]);
+        context.strokeStyle = active ? '#a9e691' : '#43614d';
+        for (let leaf = 0; leaf < 6; leaf += 1) {
+          const angle = leaf / 6 * TAU + this.demoTime * (active ? 0.35 : 0.08);
+          const lx = point.x + Math.cos(angle) * 24;
+          const ly = point.y + Math.sin(angle) * 14;
+          context.beginPath();
+          context.moveTo(point.x, point.y);
+          context.lineTo(lx, ly);
+          context.stroke();
+          context.fillStyle = active ? '#a9e691' : '#43614d';
+          context.fillRect(lx - 2, ly - 2, 4, 4);
+        }
+        context.restore();
       }
     }
 
